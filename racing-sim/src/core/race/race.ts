@@ -1,7 +1,7 @@
-import { type DriverSpec, type Entrant, racePace } from '../agents/driver';
+import { AVERAGE_DRIVER, type DriverSpec, type Entrant, racePace } from '../agents/driver';
 import { avoidSlowCar, QUEUE_SHARE, RACING_SHARE, trafficControls, type Near, useCarSize } from '../agents/controller';
 import { CLASS_GAP, type Craft, type CraftCar, type CraftChoice, newCraft, raceCraft, type CraftContext, ROOM_LEVEL } from '../agents/racecraft';
-import { CarModel, carSize, type CarSpec, DEFAULT_PHYSICS, dirtyEffects, type DriverStyle, gripUse, type PhysicsParams, STANDARD_CAR } from '../physics/model';
+import { CarModel, carSize, type CarSpec, DEFAULT_PHYSICS, dirtyEffects, type DriverStyle, gripUse, NEUTRAL_STYLE, NO_EFFECTS, type PhysicsParams, STANDARD_CAR } from '../physics/model';
 import { type Corner, findCorners, nextCornerTable } from '../track/corners';
 import { makeRng, type Rng } from '../rng';
 import type { Track } from '../track/track';
@@ -9,6 +9,7 @@ import { type CarState, type Controls, newCarState, stepCar } from './car';
 import { type Contact, resolveCollisions } from './collide';
 import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet } from './lanes';
 import { DT } from './lap';
+import { engineWork, FUEL, fuelMass, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 
 export interface RaceOptions {
   track: Track;
@@ -52,6 +53,13 @@ export interface RaceOptions {
    * line. Default: the lap in thirds. Timing only: it changes nothing in the race.
    */
   sectors?: [number, number];
+  /**
+   * Tyres and fuel (phase E; on by default in a race, off in qualifying): the track temperature
+   * (°C, default TYRE.refTrack), a wear multiplier (default 1: a tyre lasts about an hour) and the
+   * fuel at the start (minutes, default the race distance plus a lap, at most FUEL.maxMinutes).
+   * `false`: the phase D car (fresh tyres in their window all race, no fuel).
+   */
+  tyres?: false | { trackTemp?: number; wear?: number; fuel?: number };
 }
 
 /** Qualifying: the flying run-up to the line (m). Within CP_BASE, so the checkpoints cover it. */
@@ -260,6 +268,12 @@ export interface RaceCar {
   stillSince: number;
   /** Time of each start/finish line crossing (index 0 = the start line at the start). */
   crossTimes: number[];
+  /** Tyres and fuel (phase E), with the class's calibration; null when the race has them off. */
+  tyre: TyreState | null;
+  tyreCal: TyreCalibration | null;
+  /** The tyre grip share and mass the current plans were made for. */
+  planTyre: number;
+  planMass: number;
 }
 
 export interface RaceStats {
@@ -305,6 +319,23 @@ export const DRIFT = { max: 0.35, rise: 12, fall: 5 };
  * to the road: the spin angle while spinning or stopped, the drift angle (`RaceCar.drift`) while running.
  */
 export const FRAME_STRIDE = 5;
+/** Ticks between tyre log samples (`Race.tyreLog`). */
+export const TYRE_LOG_EVERY = 30;
+
+/** The tyre grip share and mass plans are made for, to 0.1% (a plan per tick's value would never be reused). */
+const planGrip = (g: number) => Math.min(1, Math.round(g * 1000) / 1000);
+const planMass = (m: number) => Math.round(m * 1000) / 1000;
+
+const calibrations = new WeakMap<LaneSet, Map<string, TyreCalibration>>();
+/** Tyre and fuel calibration for a car class on a lane set: its clean-air lap at the average driver's race pace, neutral style. */
+export function calibrationFor(lanes: LaneSet, spec: CarSpec, physics: Partial<PhysicsParams>): TyreCalibration {
+  let m = calibrations.get(lanes);
+  if (!m) calibrations.set(lanes, (m = new Map()));
+  const key = JSON.stringify([spec, { ...DEFAULT_PHYSICS, ...physics }]);
+  let cal = m.get(key);
+  if (!cal) m.set(key, (cal = tyreCalibration(lanePlansFor(lanes, spec, racePace(AVERAGE_DRIVER), physics, NEUTRAL_STYLE).plans)));
+  return cal;
+}
 
 const planCache = new WeakMap<LaneSet, Map<string, LanePlans>>();
 
@@ -313,16 +344,20 @@ const planCache = new WeakMap<LaneSet, Map<string, LanePlans>>();
  * The key covers every input (rule 5): the spec, the full physics and the pace; the lane set
  * (track and racing line) is the WeakMap key. Shared by races and by scenario grid ordering.
  */
-export function lanePlansFor(lanes: LaneSet, spec: CarSpec, pace: number, physics: Partial<PhysicsParams> = {}, style?: DriverStyle): { model: CarModel; plans: LanePlans } {
+export function lanePlansFor(lanes: LaneSet, spec: CarSpec, pace: number, physics: Partial<PhysicsParams> = {}, style?: DriverStyle, mass = 1): { model: CarModel; plans: LanePlans } {
   let cache = planCache.get(lanes);
   if (!cache) planCache.set(lanes, (cache = new Map()));
-  const model = new CarModel(spec, physics, gripUse(spec, style));
+  const model = new CarModel(spec, physics, gripUse(spec, style), mass);
   const p = model.physics;
+  const dirty = dirtyEffects(p.dirtyAir, 1);
+  const make = () => new LanePlans(lanes, model, { grip: pace, drag: 1 },
+    { grip: pace, drag: 1 - p.slipstream }, { grip: pace * dirty.grip, aero: dirty.aero, drag: 1 }, brakeUseFor(style));
+  // Plans for a car on part-worn tyres or carrying fuel (phase E) change through every race, and
+  // there would be one per car and level: they aren't cached.
+  if (mass !== 1) { const plans = make(); return { model: plans.model, plans }; }
   const key = JSON.stringify([spec, p, pace, style ?? null]);
   let plans = cache.get(key);
-  const dirty = dirtyEffects(p.dirtyAir, 1);
-  if (!plans) cache.set(key, (plans = new LanePlans(lanes, model, { grip: pace, drag: 1 },
-    { grip: pace, drag: 1 - p.slipstream }, { grip: pace * dirty.grip, aero: dirty.aero, drag: 1 }, brakeUseFor(style))));
+  if (!plans) cache.set(key, (plans = make()));
   return { model: plans.model, plans };
 }
 
@@ -373,6 +408,16 @@ export class Race {
   readonly damageLog: { t: number; car: number; level: number }[] = [];
   /** Plans the safety car's speed comes from (a standard car on the current grip). */
   private scPlans: LanePlans | null = null;
+  /**
+   * Tyres and fuel, sampled every TYRE_LOG_EVERY ticks (phase E, for viewers): per car
+   * [temperature °C, wear 0–1, fuel minutes, tyre grip share] at index car·4.
+   */
+  readonly tyreLog: Float32Array[] = [];
+  /** Re-plans for tyres and fuel so far (cost check). */
+  replans = 0;
+  /** The tyre grip share and mass each car's plans were made for, from time t (phase E; the first entries are the start). */
+  readonly planLog: { t: number; car: number; tyre: number; mass: number }[] = [];
+  private readonly tyreOpts: { trackTemp: number; wear: number } | null;
 
   /** Lap distance (m) at the end of each sector: [end of S1, end of S2, lap length]. */
   readonly sectorEnds: number[];
@@ -398,8 +443,14 @@ export class Race {
     const rolling = !quali && opts.start === 'rolling';
     this.rolling = rolling;
     this.lightsOut = quali || rolling ? 0 : LIGHTS.count * LIGHTS.every + LIGHTS.holdMin + (LIGHTS.holdMax - LIGHTS.holdMin) * this.rng.next();
+    const to = quali || opts.tyres === false ? null : (opts.tyres ?? {});
+    this.tyreOpts = to ? { trackTemp: to.trackTemp ?? TYRE.refTrack, wear: to.wear ?? 1 } : null;
     this.cars = entrants.map((e, idx) => {
-      const { model, plans } = this.plansFor(e, 0);
+      const lanes0 = e.lanes ?? this.lanes;
+      const cal = to ? calibrationFor(lanes0, e.car, this.physics) : null;
+      const tyre: TyreState | null = cal && to ? { temp: TYRE.formation, load: 0, wear: 0, fuel: Math.min(FUEL.maxMinutes, to.fuel ?? ((this.laps + 1) * cal.lap) / 60) } : null;
+      const planTyre = tyre ? planGrip(tyreGrip(tyre)) : 1, pm = tyre ? planMass(fuelMass(tyre.fuel)) : 1;
+      const { model, plans } = this.plansFor(e, 0, planTyre, pm);
       const lanes = e.lanes ?? this.lanes;
       // Race: a staggered two-wide grid behind the line. Qualifying: on the racing line, at speed,
       // QUALI_RUNUP m back (further cars a run-up apart).
@@ -415,9 +466,11 @@ export class Race {
         craft: newCraft(), wake: -1,
         status: 'run', dnf: false, fixed: false, yaw: 0, yawRate: 0, drift: 0, vSpin: 0, restartAt: 0, offEvent: -1, cause: -1,
         lastSlideLog: -Infinity, lastSlideT: -Infinity, lastTouchT: -Infinity, lastTouchWith: -1, lastTouchLevel: true, edgeT: NaN, damage: 0, damageLevel: 0, stillSince: NaN, outSince: NaN, cleared: false, crossTimes: [],
+        tyre, tyreCal: cal, planTyre, planMass: pm,
       };
     });
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
+    for (const c of this.cars) if (c.tyre) this.planLog.push({ t: 0, car: c.idx, tyre: c.planTyre, mass: c.planMass });
     this.log();
     if (quali) this.emit('start', [], 'Qualifying: on a flying lap');
     if (rolling) this.emit('start', [], 'Rolling start: the field in formation');
@@ -448,10 +501,61 @@ export class Race {
     return { startDelay: this.lightsOut + reaction, launch };
   }
 
-  /** Car model and lane plans for an entrant with `damage` grip loss (shared across races on the lanes). */
-  private plansFor(e: Entrant, damage: number): { model: CarModel; plans: LanePlans } {
-    const spec = damage > 0 ? { ...e.car, grip: e.car.grip * (1 - damage) } : e.car;
-    return lanePlansFor(e.lanes ?? this.lanes, spec, this.paceOf(e), this.physics, e.driver.style);
+  /**
+   * Car model and lane plans for an entrant with `damage` grip loss, tyres giving `tyre` of their
+   * grip and the car at `mass` (phase E). Fresh-car plans are shared across races on the lanes;
+   * tyre and fuel plans aren't (one per car and level would fill the memory in a batch).
+   */
+  private plansFor(e: Entrant, damage: number, tyre = 1, mass = 1): { model: CarModel; plans: LanePlans } {
+    let spec = damage > 0 ? { ...e.car, grip: e.car.grip * (1 - damage) } : e.car;
+    if (tyre !== 1) spec = { ...spec, grip: spec.grip * tyre, downforce: (spec.downforce ?? 0) * tyre };
+    return lanePlansFor(e.lanes ?? this.lanes, spec, this.paceOf(e), this.physics, e.driver.style, mass);
+  }
+
+  /** New plans for a car's damage, tyres and fuel (they replace the current ones). */
+  private replan(c: RaceCar): void {
+    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass);
+    c.model = model;
+    c.plans = plans;
+    const v = this.views[c.idx];
+    if (v) { v.model = model; v.plans = plans; }
+  }
+
+  /**
+   * Tyres and fuel after this tick's step: heat, wear and fuel from what the car just did; a
+   * driver re-plans as soon as the tyres give TYRE.planStep less grip than the plan (the car is over
+   * it), and once they give TYRE.planUp more (warming up: a little under the grip meanwhile, as on an
+   * out-lap), or the car's mass is FUEL.planStep off the plan.
+   */
+  private tyresStep(c: RaceCar, ctl: Controls): void {
+    const t = c.tyre, cal = c.tyreCal, o = this.tyreOpts;
+    if (!t || !cal || !o) return;
+    const st = c.st, run = c.status === 'run' && !ctl.free;
+    // Downforce lost in dirty air, as a share of the car's grip at this speed (a wingless car loses none).
+    const aero = c.model.aero * st.v * st.v;
+    const aeroLost = (1 - (ctl.effects?.aero ?? 1)) * (aero / (c.model.mu + aero));
+    const cornering = st.mu > 0 && Math.abs(st.aLat) > 0.5 * st.mu;
+    const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) : 0;
+    const engine = run ? engineWork(st.aLong + c.model.cd * (ctl.effects?.drag ?? 1) * st.v * st.v, st.v) : 0;
+    stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt);
+    if (!run) return;
+    const g = tyreGrip(t), m = fuelMass(t.fuel);
+    // On the cold first lap a car keeps the plan it started with until grip falls below it: each
+    // car re-planning up as its own tyres warmed had the pack driving to different speeds, and
+    // lap-1 contacts at Yas tripled (0.6 → 1.9 a race).
+    const up = c.crossings >= 1 && (g > c.planTyre + TYRE.planUp || Math.abs(m - c.planMass) > FUEL.planStep);
+    if (g < c.planTyre - TYRE.planStep || up) {
+      c.planTyre = planGrip(g);
+      c.planMass = planMass(m);
+      this.replans++;
+      this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass });
+      this.replan(c);
+    }
+  }
+
+  /** This tick's tyre grip on the plan's (multiplies the car's grip in the step). */
+  private tyreRatio(c: RaceCar): number {
+    return c.tyre ? tyreGrip(c.tyre) / c.planTyre : 1;
   }
 
   /** Share of the car's grip a driver uses in this session: a margin under the limit in a race. */
@@ -518,6 +622,7 @@ export class Race {
     if (dec.mistake) {
       const corner = this.corners[dec.mistake.corner]?.name ?? '';
       const k = dec.mistake.kind;
+      if (k === 'lockup' && c.tyre) c.tyre.wear = Math.min(1, c.tyre.wear + TYRE.flatSpot);
       c.cause = this.emit('mistake', [i], k === 'lockup' ? `${this.name(i)} locks up into ${corner}` : k === 'power' ? `${this.name(i)} gets loose on the power out of ${corner}` : `${this.name(i)} runs wide at ${corner}`);
     }
     return dec.ctl;
@@ -534,13 +639,7 @@ export class Race {
     this.physics = { ...this.physics, gripLevel: level };
     this.scPlans = null;
     this.gripLog.push({ t: this.t, level });
-    for (const c of this.cars) {
-      const { model, plans } = this.plansFor(c.entrant, c.damageLevel);
-      c.model = model;
-      c.plans = plans;
-      const v = this.views[c.idx];
-      if (v) { v.model = model; v.plans = plans; }
-    }
+    for (const c of this.cars) this.replan(c);
     this.emit('grip', [], `${note ? note[0].toUpperCase() + note.slice(1) + ': ' : ''}track grip ${(level * 100).toFixed(0)}%`);
   }
 
@@ -745,7 +844,13 @@ export class Race {
         c.lastTouchLevel = g >= -ROOM_LEVEL;
       }
     });
-    this.cars.forEach((c, i) => { if (c.status !== 'out') stepCar(c.st, ctls[i], c.model, c.lanes, dt, edgeWall); });
+    this.cars.forEach((c, i) => {
+      if (c.status === 'out') return;
+      const r = this.tyreRatio(c);
+      if (r !== 1) { const f = ctls[i].effects ?? NO_EFFECTS; ctls[i].effects = { ...f, grip: f.grip * r }; }
+      stepCar(c.st, ctls[i], c.model, c.lanes, dt, edgeWall);
+    });
+    if (this.tyreOpts) this.cars.forEach((c, i) => { if (c.status !== 'out') this.tyresStep(c, ctls[i]); });
     this.moveSafetyCar();
     this.t += dt;
     this.tick++;
@@ -768,7 +873,14 @@ export class Race {
       A.lastTouchT = B.lastTouchT = this.t;
       A.lastTouchWith = hit.b;
       B.lastTouchWith = hit.a;
-      A.lastTouchLevel = B.lastTouchLevel = true;
+      // Level (owed room) unless it's more than ROOM_LEVEL behind the car it touched: a car a few
+      // metres back pushed wide in a touch ran out of room (phase E, the user's Monza s5 ruling:
+      // Kowalski three wide into T9, "a few meters behind", not entitled).
+      const L = this.track.length;
+      let g = A.st.s - B.st.s;
+      if (g >= L / 2) g -= L; else if (g < -L / 2) g += L;
+      A.lastTouchLevel = g >= -ROOM_LEVEL;
+      B.lastTouchLevel = -g >= -ROOM_LEVEL;
       if (hit.closing > 1 && !edgeWall) this.contactIncidents(hit, this.pairEvent.get(key) ?? -1);
     }
     if (!edgeWall) this.incidents();
@@ -854,11 +966,7 @@ export class Race {
     if (level <= c.damageLevel) return;
     c.damageLevel = level;
     this.damageLog.push({ t: this.t, car: c.idx, level });
-    const { model, plans } = this.plansFor(c.entrant, level);
-    c.model = model;
-    c.plans = plans;
-    const v = this.views[c.idx];
-    if (v) { v.model = model; v.plans = plans; }
+    this.replan(c);
   }
 
   /** Spin and crash odds from a hit (closing speed, how off-centre), and damage. */
@@ -1183,6 +1291,11 @@ export class Race {
       f[k + 4] = c.cleared ? STATUS.cleared : c.status === 'run' ? (c.offEvent >= 0 ? STATUS.off : STATUS.run) : STATUS[c.status];
     });
     this.frames.push(f);
+    if (this.tyreOpts && this.tick % TYRE_LOG_EVERY === 0) {
+      const g = new Float32Array(this.cars.length * 4);
+      this.cars.forEach((c, i) => { const t = c.tyre; if (t) { g[i * 4] = t.temp; g[i * 4 + 1] = t.wear; g[i * 4 + 2] = t.fuel; g[i * 4 + 3] = tyreGrip(t); } });
+      this.tyreLog.push(g);
+    }
     this.modeLog.push(Uint8Array.from(this.cars, (c) => MODE[c.craft.mode]));
     this.scLog.push(this.sc?.phase === 'out' ? ((this.sc.dist % this.track.length) + this.track.length) % this.track.length : NaN);
     const order = this.order();

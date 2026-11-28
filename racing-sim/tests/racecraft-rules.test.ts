@@ -105,6 +105,19 @@ describe('racecraft rules, from the race log [slow]', () => {
             for (let a = 0; a < n; a++) {
               const A = at(k, a);
               if (a === b || A.status !== STATUS.run || Math.abs(gap(B, A)) >= HIT_LEN || Math.sign(A.d - B.d) !== c.dir || Math.abs(A.d - B.d) < HIT_W - 0.1) continue;
+              // Overlap only counts if the defender had time to see it: alongside on the inside
+              // since SEE s before the defender began braking for the corner (phase E, the user's
+              // Monza s2 ruling: Murphy moved across before braking, Quinn got alongside only
+              // under braking, "tries it and doesn't quite get there": fair).
+              let kb = k;
+              while (kb > 1 && at(kb - 1, b).v > at(kb, b).v) kb--;
+              let ko = k;
+              while (ko > 1) {
+                const Ao = at(ko - 1, a), Bo = at(ko - 1, b);
+                if (Math.abs(gap(Bo, Ao)) >= HIT_LEN || Math.sign(Ao.d - Bo.d) !== c.dir) break;
+                ko--;
+              }
+              if (ko > kb - SEE / r.dt) continue;
               cases++;
               for (let m = k; m < frames && toApex(at(m, b).s) <= 40 && toApex(at(m, b).s) > 0.5; m++) {
                 const Am = at(m, a), Bm = at(m, b);
@@ -338,6 +351,62 @@ describe('racecraft rules, from the race log [slow]', () => {
     expect(bad).toBeLessThanOrEqual(LIMITS.straightBrake);
   });
 
+  it('an attacker does not run into a car braking ahead of it (phase E: Yas s2, s6)', () => {
+    // The user's phase E rulings: diving at a car that brakes earlier is fine, but the car behind
+    // sees what's in front of it and must be the one not to make contact. Violation: a contact
+    // (any lap) where, 0.1 s before, the car behind was closing by more than 5 m/s on a car
+    // ahead of it (more than half a length) that was braking (losing over 8 m/s² across 0.3 s),
+    // and the car behind wasn't in a mistake of its own (lock-up, running wide) in the 1.5 s before.
+    let bad = 0, cases = 0;
+    const seen: string[] = [];
+    for (const r of races) {
+      const { at, gap } = view(r);
+      const W = Math.round(0.3 / r.dt), pre = Math.round(0.1 / r.dt);
+      r.events.forEach((e) => {
+        if (e.type !== 'contact' || e.cars.length < 2) return;
+        const k = Math.round(e.t / r.dt) - pre;
+        if (k - W < 0) return;
+        const [p, q] = e.cars;
+        const g = gap(at(k, p), at(k, q));
+        const [x, y] = g > 0 ? [p, q] : [q, p];
+        if (Math.abs(g) < HIT_LEN / 2) return;
+        cases++;
+        const X = at(k, x), Y = at(k, y), Y0 = at(k - W, y);
+        const braking = (Y0.v - Y.v) / (W * r.dt) > 8;
+        if (!braking || X.v - Y.v < 5) return;
+        if (r.events.some((m) => m.type === 'mistake' && m.cars[0] === x && m.t <= e.t && e.t - m.t < 1.5)) return;
+        bad++;
+        if (seen.length < 6) seen.push(`${label.get(r)} t=${e.t.toFixed(1)} ${r.name(x)} into ${r.name(y)} at ${((X.v - Y.v) * 3.6).toFixed(0)} km/h`);
+      });
+    }
+    console.log(`rear-ends on a braking car: ${bad} of ${cases} contacts from behind`, seen);
+    expect(bad).toBeLessThanOrEqual(LIMITS.rearEnd);
+  });
+
+  it('a car alongside keeps two wheels on the road (phase E: Ito and Quinn, Monza s1)', () => {
+    // The user's phase E ruling: hard but fair while the car alongside keeps two wheels on the
+    // road (or the kerb); all four off is driving it off. Violation: an off the log blames on the
+    // car beside (it does only when the car pushed off was level, owed room: see the squeeze
+    // blame in race.ts) in which the car pushed off went all four wheels off within 1 s.
+    let bad = 0;
+    const seen: string[] = [];
+    for (const r of races) {
+      const { at } = view(r);
+      const edge = r.track.width / 2 + CAR_WIDTH / 2;
+      for (const e of r.events) {
+        if (e.type !== 'contact' || e.blame === undefined || !/ squeezes /.test(e.text)) continue;
+        const pushed = e.cars[0], k = Math.round(e.t / r.dt);
+        let off4 = false;
+        for (let m = k; m < Math.min(r.frames.length, k + Math.round(1 / r.dt)) && !off4; m++) off4 = Math.abs(at(m, pushed).d) > edge;
+        if (!off4) continue;
+        bad++;
+        if (seen.length < 6) seen.push(`${label.get(r)} t=${e.t.toFixed(1)} ${e.text}`);
+      }
+    }
+    console.log(`squeezed off while level: ${bad} in ${races.length} races`, seen);
+    expect(bad).toBeLessThanOrEqual(LIMITS.squeezeOff);
+  });
+
   it('three wide: the middle car holds its line under braking', () => {
     // Three cars overlapping nose to tail (within HIT_LEN of the middle one), one on each side of
     // it 1.2 m or more away, the middle car braking (over 5 m/s²). Violation: within 0.5 s the
@@ -389,17 +458,23 @@ describe('racecraft rules, from the race log [slow]', () => {
 // back, all on laps 2–3 at Monza T1/T2 and one Yas braking zone, multi-car moments with the
 // bigger cars. Phase B had 0 for each. Rule 1 came down from its 15% pin to 1 of 57 (the flatOut
 // fix). For D: get these back to 0. Counts are for the default 4 seeds of each track.
-// Pinned at the close of phase D (user's ruling 2026-11-28): rule 2 at 2 of 249 cases (was 0.004),
-// straight braking at 16 car-ticks in 16 races (was 0; mostly fair lifts to tuck in behind a car
-// moving back across). Phase E re-examines both.
-const LIMITS = { brakeMove: 5, roomShare: 0.009, towShare: 0.15, exitShare: 0, capacity: 2, battleShare: 0.002, straightBrake: 16, middleShare: 0 };
+// Pinned at the close of phase D (user's ruling 2026-11-28): straight braking at 16 car-ticks in
+// 16 races (was 0; mostly fair lifts to tuck in behind a car moving back across). Rule 2 was
+// pinned at 2 of 249 then too; both were fair by the user's phase E ruling (the overlap came under
+// braking), so the check counts an overlap only once the defender had time to see it (SEE), and
+// is back at 0.004. Squeezed off pinned at 1 (phase E; D's code had 1 too): Monza seed 2 lap 1 T1,
+// Eriksen's target is away from Hughes, but braking at the limit leaves no grip to steer with, so
+// his car follows the line's sweep onto Hughes. A car-model limit, not a racecraft choice.
+/** Rule 2: how long before the defender's braking the overlap must be there to count (s). */
+const SEE = 0.5;
+const LIMITS = { brakeMove: 5, roomShare: 0.004, towShare: 0.15, exitShare: 0, capacity: 2, battleShare: 0.002, straightBrake: 16, middleShare: 0, rearEnd: 0, squeezeOff: 1 };
 
 describe('kerbs, from the race log [slow]', () => {
   // Incident-prone, and the first Monza race with a kerb spin in it to check. Searched, not fixed:
   // the picks moved with every change to the driving (Yas 1 and 2, then 3 and 4; since D's spins
   // need the power down, Yas seeds 1–10 had none).
   const kerbRaces: Race[] = [];
-  for (let seed = 1; seed <= 12 && !kerbRaces.length; seed++) {
+  for (let seed = 1; seed <= 40 && !kerbRaces.length; seed++) {
     const r = new Race(loadScenario({ ...monza.scn, seed, race: { ...monza.scn.race, laps: 3, incidentRate: 4 } }, monza.image).options).run();
     if (r.events.some((e) => /on the kerb/.test(e.text))) kerbRaces.push(r);
   }

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import {
   buildTrack, CAR_LENGTH, CAR_WIDTH, dataUrlBytes, decodeScenario, encodeScenario, FRAME_STRIDE as F, formatError, LaneSet, parseScenario,
-  LIGHTS, pngPixels, qualifyingRun, readPng, Race, type Scenario, NEUTRAL_STYLE, ScenarioBuildError, scenarioLanes, scenarioRaceOptions, STATUS, Track, trackKey, type Vec,
+  LIGHTS, pngPixels, qualifyingRun, readPng, Race, type Scenario, NEUTRAL_STYLE, TYRE, ScenarioBuildError, scenarioLanes, scenarioRaceOptions, STATUS, Track, trackKey, type Vec,
 } from '../core';
 import { ScenarioEditor } from '../editor/scenario-editor';
 import { BATTLE_MAX, BATTLE_MIN, BATTLE_NEAR, battleGroup, type CamMode, centred, clampZoom, FOLLOW_SCALE, frame as frameView, zoomAt } from './camera';
@@ -504,9 +504,23 @@ function renderHud(s: Session, at: RaceAt, i: number, v: number, pos: number) {
     <div class="row"><span class="lbl">Best lap</span><span>${laps.length ? fmtTime(Math.min(...laps)) : '–'}</span></div>
     ${idealRows(s, at, i)}
     ${racecraftRow(s, at, i)}
+    ${tyreRows(at, i)}
     ${damage > 0 ? `<div class="row"><span class="lbl">Damage</span><span>−${(damage * 100).toFixed(1)}% grip</span></div>` : ''}
     ${at.out(i) ? '<div class="row"><span class="lbl">Status</span><span style="color:#ff4d4d">Retired</span></div>' : ''}`;
   renderStats(s, at, i);
+}
+
+/**
+ * The followed car's tyres and fuel (phase E): temperature (blue cold, red hot, the window
+ * TYRE.lo–hi between), tread used and the grip they give, and minutes of fuel left.
+ */
+function tyreRows(at: RaceAt, i: number): string {
+  const t = at.tyres(i);
+  if (!t) return '';
+  const cls = t.temp < TYRE.lo ? 'cold' : t.temp > TYRE.hi ? 'hot' : '';
+  const loss = (1 - t.grip) * 100;
+  return `<div class="row" title="Tyre temperature (they give all their grip from ${TYRE.lo} to ${TYRE.hi} °C), tread used (a set is worn out after about an hour of racing) and the grip they give now"><span class="lbl">Tyres</span><span><span class="ty ${cls}">${t.temp.toFixed(0)} °C</span> · ${(t.wear * 100).toFixed(0)}% worn · ${loss < 0.05 ? 'full grip' : `−${loss.toFixed(1)}% grip`}</span></div>
+    <div class="row" title="Fuel left, in minutes of racing. The car gets lighter (and quicker) as it burns it."><span class="lbl">Fuel</span><span>${t.fuel.toFixed(1)} min</span></div>`;
 }
 
 /** The followed car's latest racecraft decision (phase B), for a few seconds after it's made. */
@@ -533,8 +547,8 @@ function sectorRow(at: RaceAt, i: number): string {
 /**
  * The ideal laps: in qualifying, the clean-air lap at the limit (their speed rating), the lap the
  * driver is chasing. In a race, the clean-air lap at race pace (the limit less the driver's race
- * margin) with the current grip and damage, the most a driver can do lap after lap: since phase C
- * no lap beats it except by the odd corner over the limit. Tyre wear isn't in it yet (phase E).
+ * margin) with the current grip, damage, tyres and fuel (as last planned for), the most a driver
+ * can do lap after lap: since phase C no lap beats it except by the odd corner over the limit.
  */
 function idealRows(s: Session, at: RaceAt, i: number): string {
   const d = s.race.cars[i].entrant.driver;
@@ -549,14 +563,15 @@ function idealRows(s: Session, at: RaceAt, i: number): string {
 function idealRaceRow(s: Session, at: RaceAt, i: number): string {
   if (s.race.opts.session === 'qualifying') return '';
   const pct = `${(s.race.paceOf(s.race.cars[i].entrant) * 100).toFixed(1)}%`;
-  return `<div class="sr" title="Clean air at race pace, using ${pct} of the car's grip (their speed rating less a race margin for consistency and bravery), with the grip and damage now. Tyre wear isn't in it yet."><span class="lbl">Ideal race lap</span><span>${fmtTime(at.plans(i).lapTime)}</span><span></span></div>${styleFitRow(at, i)}`;
+  return `<div class="sr" title="Clean air at race pace, using ${pct} of the car's grip (their speed rating less a race margin for consistency and bravery), with the grip, damage, tyres and fuel the driver last planned for."><span class="lbl">Ideal race lap</span><span>${fmtTime(at.plans(i).lapTime)}</span><span></span></div>${styleFitRow(at, i)}`;
 }
 
 /** How much the driver's style gains or costs in this car on this track: their ideal lap against the same lap driven neutral (phase D). */
 function styleFitRow(at: RaceAt, i: number): string {
   const e = at.r.cars[i].entrant;
   if (!e.driver.style) return '';
-  const mine = at.plans(i).lapTime, neutral = at.plans(i, NEUTRAL_STYLE).lapTime;
+  // On new tyres at the spec's fuel: the fit of the style, not of the stint.
+  const mine = at.plans(i, undefined, true).lapTime, neutral = at.plans(i, NEUTRAL_STYLE, true).lapTime;
   // Positive: their style is quicker than neutral in this car.
   const pct = (neutral / mine - 1) * 100;
   const text = `${pct < 0 ? '−' : '+'}${Math.abs(pct).toFixed(2)}%`;

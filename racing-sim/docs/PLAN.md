@@ -412,7 +412,15 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   - Three lines per corner (inside, outside, the cutback), and styles feed B's decisions
     (divebombers dive, U-line drivers try the outside and the switchback).
   - Keep the roster's lap-time spread near today's; skill still decides the order overall.
-- **E. Tyres and fuel.** M–L
+- **E. Tyres and fuel.** M–L. **Done 2026-11-28** (see the handoff → "Phase E: what landed").
+  Tyres (temperature window, wear, cold off the start, dirty air heats them), fuel as minutes of
+  running (the car lighter through the race), styles' long-run cost as tyre wear; a set lasts
+  about an hour (the user's ruling), so 10-minute races fade only a little. From the user's
+  rulings: attackers avoid a car braking ahead, cars already alongside race for the corner, a car
+  a few metres back isn't owed room, rule 2's overlap must be seen in time; GT3 Laguna rolling.
+  Contacts −42% Monza, −70% Yas; F1 passes −21% Monza, −28% Yas; Monza DNFs 0.5 → 0; Laguna
+  and the safety-car race level on passes.
+  Left open: the MX-5 queue pile-up behind a spun car, tracks that are harder on tyres than others.
   - Wear and temperature that cost grip, so pushing, sliding and following in dirty air cost
     later in the stint. Track temperature sets how quickly tyres come in and go off.
   - Fuel: the car gets lighter as it burns fuel, so laps get quicker through a stint. Refuels
@@ -669,7 +677,13 @@ Some of this can wait for driving styles. Some of it is logic we can fix now.
   stops, fuel, tyres and driver swaps (below).
 
 **Later (a "racing revamp" with playability)**
-- Tyre wear and temperature, weather that builds, pit stops, team radio, picking your driver.
+- Weather that builds, pit stops, team radio, picking your driver (tyres: phase E).
+- Setting up a pass over two corners (phase E, the user's point about Laguna: it has passing
+  corners if you set up for them). Attacks are decided per corner; a driver giving up a little
+  in one corner to get a run into the next isn't modelled, so twisty tracks pass less than they
+  should with the best drivers.
+- Tracks that are harder on tyres than others (phase E calibrates heat and wear per class and
+  track, so every track uses a set in an hour at the reference pace).
 - Vehicle dynamics (from phase D, the user's point: the car decides the style). The car is a
   point with a grip limit, so it has no weight transfer, yaw or rotation. That's why V and U
   drivers find the same fastest line (worked out per style, the lines differed by under 10 cm):

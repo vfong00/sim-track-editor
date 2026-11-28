@@ -4,7 +4,7 @@ Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone)
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work in
 `docs/PLAN.md` → **Feature map** → "Done since Phase 6". The same section lists what is next.
 
-**Next: phase E of the racing sprint** (A–D are done), phases A–I in `docs/PLAN.md` → Feature map → "Next: the racing
+**Next: phase F of the racing sprint** (A–E are done), phases A–I in `docs/PLAN.md` → Feature map → "Next: the racing
 sprint". They run in order: each one changes what the next one tunes against.
 
 ## Sprint loop (every phase)
@@ -44,40 +44,158 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase E (tyres and fuel). Read `racing-sim/docs/HANDOFF.md` (rules 1–9, sprint
-> loop, "Phase D: what landed") and phase E in the sprint section of `racing-sim/docs/PLAN.md`.
+> Racing sprint, phase F (pit stops and strategy). Read `racing-sim/docs/HANDOFF.md` (rules 1–9, sprint
+> loop, "Phase E: what landed") and phase F in the sprint section of `racing-sim/docs/PLAN.md`.
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: fixes from D you want to
-> make, the design (wear and temperature that cost grip, track temperature, fuel burn, re-tuning
-> D's styles with tyres as their long-run cost, tow ping-pong), and the adjudication list.
+> Open with one message (sprint loop step 1) and wait for the user's go: fixes from E you want to
+> make, the design (a pit lane per track drawn by hand, stops for tyres, stint length, undercut
+> and overcut, tyre management: drivers choosing to drive under the limit to save tyres, which
+> the user put in F), and the adjudication list.
 >
-> The user asked for the adjudication list to be clean: a numbered list, one situation per line,
-> each with scenario, seed, race time, cars and corner, then the one question it answers, plus the
-> viewer's build fingerprint at the top. Find the moments in the watch set before writing it (scan
-> in parallel), check each one in the race log, and leave out any whose answer changes nothing.
-> Start from: Ito's squeeze (Monza s1 12:35), Laurent braking early at T10 instead of fighting
-> (Monza s4 4:59), Monza T1/T4 three-wide entries and DNFs, Yas lap-1 tangles (s2, s6), MX-5 T3
-> outside moves, whether Laguna passing is too scarce now, and the pinned checks below.
+> The adjudication list stays clean: a numbered list, one situation per line, each with scenario,
+> seed, race time, cars and corner, then the one question it answers, with the viewer's build
+> fingerprint at the top. Find the moments in the watch set first (scan in parallel), check each
+> in the race log, and leave out any whose answer changes nothing.
 >
-> Open from phase D:
-> - Styles' only cost is mistakes: tyres should give each its long-run cost (a late, hard braker
->   and an aggressive throttle wear the tyres; a U driver's sliding too). Roster styles are
->   provisional (`roster.ts`): show the user the list once tyres move the fit.
-> - Kerbs hardly widen the line (0.9 grip isn't worth 0.6 m); the user may want kerbs cheaper.
-> - V and U drivers share each class's line (a point-mass car has no rotation): vehicle dynamics
->   is on PLAN → Later.
-> - Pinned at the close of D (user's ruling): rule 2 at 0.009 of cases (2 of 249), straight
->   braking at 16, slipstream at +10% held up without it (was +30%). Re-examine with tyres.
-> - Monza DNFs 0.13 → 0.5 and lap-1 pinches +27%; Laguna racing passes −21 to −27% (fewer
->   outside moves into tight corners); Yas lap-1 tangles with a defender in them.
-> - Unwatched D moments: Ito's squeeze (Monza s1 12:35), Laurent braking early at T10 (s4 4:59).
-> - The speed trace shows the racing line's plan; a car on another lane looks over or under it.
-> - Batch in parallel (`scripts/batch-all.sh`); 8 seeds while iterating, 16 to finish.
+> From E, for the user:
+> - Tyres last about an hour of racing (the user's ruling: an hour is the longest race to
+>   spectate), so in the 6–10 lap watch races they barely fade; fuel is minutes of running, at
+>   most 60, and a car spec is the car with 10 minutes on board. Stops only matter in races of
+>   30–60 minutes: F needs long examples (one per class) in the watch set.
+> - E against D: contacts −42% Monza, −70% Yas; F1 passes −21% Monza, −28% Yas (Yas lead
+>   changes halved). Mostly the E fixes (attackers judge a car braking ahead where they'll reach
+>   it; racing on when already alongside), some the tyres. Yas's lost passes are worth a look
+>   in F's opening: cleaner racing, but fewer moves.
+> - Open: the MX-5 T3 queue pile-up (cars stopped behind a spun car are run into: the gap rule
+>   assumes the car ahead brakes, not that a collision stops it); setting up a pass over two
+>   corners (Laguna, the user's point) is on PLAN → Later.
+> - Roster styles: shown to the user at the end of E with their tyre costs; still provisional.
+> - Batch in parallel (`scripts/batch-all.sh`), 8 seeds while iterating, 16 to finish. With
+>   tyres a race takes ~1.5–2× as long to run (re-planning as tyres and fuel change).
 >
-> Files: `src/core/physics/model.ts` (grip use), `src/core/race/lanes.ts` (plans, lines),
-> `src/core/agents/racecraft.ts`. Baselines: `baselines/phase-d/` (16 seeds).
+> Files: `src/core/race/tyres.ts` (tyres, fuel), `src/core/race/race.ts` (`tyresStep`, re-plans),
+> `src/core/agents/racecraft.ts`. Baselines: `baselines/phase-e/` (16 seeds).
 > Done: the agreed design built, rule checks for it, `batch` against the baselines, a watch list,
-> the full suite passing, and the phase F kickoff written here.
+> the full suite passing, and the phase G kickoff written here.
+
+## Phase E: what landed (2026-11-28)
+
+Measured against phase D at 16 seeds, paired by seed (`baselines/phase-d/`, re-saved from 651b164
+with the new metrics, and GT3 Laguna as a rolling start, the user's call: same races otherwise);
+`baselines/phase-e/` is the end of E. Contacts down
+everywhere: Monza 8.6 → 5.0 (−42%), Yas 1.9 → 0.6 (−70%), GT3 −42%, MX-5 −20% (n.s.), safety car
+−33% (n.s.); lap-1 contacts Monza −46%, Yas −71%; Monza spins −77%; DNFs Monza 0.5 → 0, Yas
+0.31 → 0.06. Passes down for F1: Monza 76 → 60 (−21%; racing passes −14%), Yas 29 → 21 (−28%,
+racing −26%), Yas lead changes 1.7 → 0.9 and swap-backs −45%; Monza swap-backs level (12 → 11.5).
+GT3, MX-5 and the safety-car race: passes level (n.s.). Stuck time up 17–28% at Laguna and in the
+safety-car race. Fastest laps 0.1–0.5 s slower (fuel, tyres just under their best); laps 0.04–0.4 s
+quicker at the end of a race than on laps 2–4 (warm-up and fuel burn beat an hour-long tyre over
+6–10 laps). Most of the drop in F1 contacts and passes is the E racecraft fixes (attackers judge a
+car braking ahead where they'll reach it; racing on when already alongside), the rest the tyres
+(tyres off, Monza had 69 passes at an earlier E build). **Yas at −28% passes is the one to watch**:
+cleaner, but fewer moves.
+
+- **Tyres** (`src/core/race/tyres.ts`): a temperature and a share of tread used per car. Grip is a
+  window (85–105 °C, 0.25%/°C under it, 0.3%/°C over) times a wear curve (5% down to 75% worn,
+  then a cliff to −15% worn out). The tyre body heats from tyre work over the last ~15 s
+  (`workTau`; heat straight from each tick swung F1 tyres 20 °C through Monza's braking zones):
+  grip used cubed times speed, plus sliding, plus the downforce lost in dirty air (a share of the
+  car's grip, so a wingless car loses none), and cools toward the track temperature, faster at
+  speed (settles in ~50 s). Calibrated per class and track from the class's clean-air lap at the
+  average driver's race pace (`tyreCalibration`, `calibrationFor`): that lap sits mid-window at
+  30 °C and uses a set in an hour (the user's ruling: an hour is the longest race to spectate, so
+  a 10-minute race fades only a little). A car alone: F1 Monza 93 °C, 17% worn in 10 laps; GT3
+  Laguna 95 °C; worn out at 60 minutes (84% grip, last lap ~2 s off), and laps get slightly
+  quicker through a 10-lap race (fuel beats wear).
+- **Styles' long-run cost**: extra tyre work by phase (`styleWork`, ±15% at a dial's extremes: a
+  late braker under braking, an aggressive throttle on the way out, a U driver through the
+  corner; a point-mass car has no slip, so this stands in for it), plus a flat spot (1% of the
+  tread) per lock-up. Over an hour (GT3 Laguna): late braking and aggressive throttle ~0.25 s a
+  lap quicker early, at the cliff by 50 minutes and ~5.5 s off at 60; early, smooth drivers 92%
+  worn at 60 and still on pace. Over 10 minutes the difference is ~0.5% of grip. D's mistake
+  costs stay as they were.
+- **Cold tyres** off a standing start (and a rolling one): 60 °C after the formation lap, ~6%
+  grip down, in the window within about two minutes. On lap 1 each car keeps the plan it started
+  with until grip falls below it: re-planning up as its own tyres warmed had the pack on
+  different speeds, and Yas lap-1 contacts tripled. The lap-1 caution wasn't reduced (the user's
+  ruling B allowed it if the trade held up; it didn't: lap 1 got worse with cold tyres first).
+- **Fuel**: minutes of running at the reference lap's engine work; an hour's fuel weighs 10% of
+  the empty car; a car spec is the car with 10 minutes on board (`FUEL.specMinutes`), so the
+  presets keep their lap times. Mass (`CarModel` `mass`) divides engine, downforce and drag per
+  kilogram; mechanical grip and top speed hold. Default fuel: the race distance plus a lap, at
+  most 60 minutes. No refuelling (the user: no races over an hour, so no fuel stops).
+- **Re-planning**: drivers re-plan when grip is 1% under the plan (at once) or 2.5% over, or the
+  mass is 1% off. Plans on part-worn tyres or with fuel aren't cached (one per car and level
+  would fill memory in a batch). A race takes ~1.5–2× as long to run as without tyres (it was
+  3.4× at 0.5% steps).
+- **Scenario**: `race.trackTemp` (°C, default 30), `race.tyreWear` (multiplier), `race.fuel`
+  (minutes). `RaceOptions.tyres: false` is the phase D car (qualifying runs that way).
+- **Viewer**: follow panel rows Tyres (temperature, blue cold / red hot, % worn, grip) and Fuel
+  (minutes); the ideal race lap is for the tyres and fuel last planned for (`Race.planLog`), the
+  style fit on new tyres. Logs: `Race.tyreLog` (every 30 ticks), `Race.planLog`.
+- **From the user's rulings on D's moments**:
+  - rule 2's overlap counts only if the defender had time to see it: alongside 0.5 s before the
+    defender braked (Monza s2 Murphy/Quinn: fair); the check is back at 0.004;
+  - a car more than ROOM_LEVEL behind isn't level in a touch, so it isn't owed room (Monza s5:
+    Kowalski three wide into T9, "a few meters behind"; the log had blamed Nakamura);
+  - the attacker must avoid the car ahead: once it brakes, a committed attacker counts its line
+    to where it's steering, not only where it is (Yas s2 Quinn into Murphy, s6 Nakamura into
+    Jovanovic);
+  - already side by side into a corner, a car races for it on its side's line instead of
+    driving the racing line shifted across (Monza s1: Hughes beside Chen into T11 planned
+    200 km/h against Chen's 276 on the line, and Fontaine ran into him);
+  - Monza ping-pong, Laurent at T8–T10, Ito and Quinn: no change (hard but fair while two wheels
+    stay on the road).
+- **GT3 Laguna** example is a rolling start (the user's call).
+- **Metrics**: swap-backs (a pass undone within 30 s), lead changes, lap trend (two quickest of
+  the last three laps against two quickest of laps 2–4; meaningless in the safety-car race).
+- **Rule checks**: `tests/tyres.test.ts` (log invariants, cold start, an hour's set, wear and
+  fuel trends, styles' wear, track temperature, dirty air); in `tests/racecraft-rules.test.ts`
+  rear-ends on a braking car (0 of 7 contacts from behind) and two wheels on the road (1, pinned:
+  Monza seed 2 lap 1 T1, Eriksen onto Hughes. Eriksen's target is away from Hughes, but braking at
+  the limit leaves no grip to steer, so his car follows the line's sweep. A car-model limit; D had
+  1 too). Kerb-spin check searches Monza seeds 1–40 (it needs one race with a kerb spin in it).
+- **Open**: the MX-5 T3 queue pile-up (s7 at D: cars stopped behind a spun car are run into at
+  35–57 km/h; the gap rule assumes the car ahead brakes, but collisions stop it faster); passes
+  set up over two corners (Laguna; PLAN → Later); calibration is per class and track, so tracks
+  don't differ in how hard they are on tyres.
+
+### Watch list (end of E)
+
+Scanned at seeds 1–4 of the four watch scenarios (10-lap races, the scenarios as saved), checked
+in the event log. Times are race clock.
+
+1. Monza s1, 0:28 to 12:34: Alvarez and Abreu swap the lead seven times, twice on the last lap
+   (11:53, 12:34). Abreu wears his tyres ~7% faster than Alvarez (−4%); the follow panel's Tyres
+   row shows the gap growing. Monza s4 has the same pair, three lead changes in laps 9–10.
+2. Yas s2, 0:14.5–0:17.5, T1 lap 1: three abreast several times and four (Kowalski, Laurent,
+   Hughes, Quinn) at 0:17.0, no contact. Yas lap-1 contacts are down 71% from D.
+3. GT3 s1, 0:19.6–0:23.9, T3 lap 1 (rolling start, tyres at 60 °C): six contacts, Chen and
+   Kowalski spin. Rolling start plus cold tyres; GT3's other three seeds have 0–1 lap-1 contacts.
+4. MX-5 s1, 0:26.5–0:29.4, T3 lap 1: Abreu spins on cold tyres, Garcia spins avoiding him, they
+   collide and both crash out; Quinn is run off beside Ueda. T3 is MX-5's spin corner (5 of 6
+   crashes in these 4 races).
+5. MX-5 s2, 2:11.6–2:12.8, T3 lap 2: Abreu spins, Bianchi hits him, then Fontaine spins and
+   Bianchi crashes out. The T3 queue problem from D (cars stopped by a collision are run into).
+6. Monza s3, 11:58.6, lap 10: Eriksen squeezes Hughes wide. The same pair and type as the pinned
+   rule-check case, late in the race.
+
+### Roster styles (with tyres)
+
+Unchanged from D (`roster.ts`); still provisional. Their tyre cost, measured: tread used against
+a neutral style (all dials 0.5), the same average driver alone in an F1 car for 6 laps on the
+generated test track. Roughly, a set that lasts 60 minutes at 0% lasts 60/(1 + cost).
+
+- Hardest on tyres: Walsh +14%, Ruiz +12%, Quinn +12%, Hughes +10%, Tanaka +10%, Ueda +9%,
+  Abreu, Ito +7%, Fontaine +7% (Walsh's set is done by ~53 minutes).
+- Middle (−3% to +4%): Dlamini +4%, Xu, Chen, Nakamura, Olsen, Murphy, Schmidt, Kowalski, Yilmaz,
+  Laurent, Vargas, Garcia, Zhou, Jovanovic, Eriksen, Moreau, Weber −3%.
+- Easiest: Petrov −8%, Bianchi −5%, Alvarez −4%, Reyes −4% (Petrov's set lasts ~65 minutes).
+
+Their lap-time gain from the style over those 6 laps is within ±0.13 s on that track (late and
+aggressive is not quicker there, and the hardest on tyres were the slowest by up to 0.13 s), so
+for now the styles cost tyres without buying much. Worth the user's look before F's tyre
+management uses them.
 
 ## Phase D: what landed (2026-11-27)
 

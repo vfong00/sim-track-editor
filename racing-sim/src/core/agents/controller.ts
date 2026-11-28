@@ -187,8 +187,18 @@ export function trafficControls(me: DriverView, near: Near[], wantDelta: number,
     // racing line can sweep across the road on the way, so a wreck beside the line further on
     // is in my path even when it's far to the side of me now.
     const attacked = !hazard && (o.j === relax.tow || o.j === relax.commit);
-    let dist = o.j === relax.commit && !hazard ? Math.abs(o.d - me.d) : Math.min(Math.abs(o.d - me.d), Math.abs(o.d - targetD));
-    if (hazard) {
+    // A committed attacker counts only where the car it attacks is now, not where it's steering
+    // (so it keeps its speed pulling out), but not once that car is braking: then its line to
+    // where it's heading counts too. Diving at a car that braked earlier, attackers steered
+    // into its path and hit it 80–160 km/h faster (Yas s2 Quinn on Murphy, s6 Nakamura on
+    // Jovanovic, both lap 1; the user's phase E ruling: the attacker sees what's in front of him
+    // and must be the one not to make contact).
+    const brakingAhead = (o.aLong ?? 0) < -3;
+    let dist = o.j === relax.commit && !hazard && !brakingAhead ? Math.abs(o.d - me.d) : Math.min(Math.abs(o.d - me.d), Math.abs(o.d - targetD));
+    // A car braking ahead too (phase E): lines converge into a corner, and judged only where it
+    // is beside me now, a car braking early 3 m to the side was in my path by the time I took it
+    // in, 12 m back and 90 km/h faster (Yas s2 lap 1, Olsen into Garcia; rule check: rear-ends).
+    if (hazard || brakingAhead) {
       const at = st.s + o.gap;
       dist = Math.min(dist, Math.abs(o.d - lanes.dOf(at, st.delta)), Math.abs(o.d - lanes.dOf(at, deltaTarget)));
     }

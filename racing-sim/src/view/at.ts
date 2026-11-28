@@ -1,4 +1,11 @@
-import { type DecisionLog, type DriverStyle, FRAME_STRIDE, lanePlansFor, type LanePlans, MODE, type Race, STATUS } from '../core';
+import { type DecisionLog, type DriverStyle, FRAME_STRIDE, lanePlansFor, type LanePlans, MODE, type Race, STATUS, TYRE_LOG_EVERY } from '../core';
+
+/**
+ * Plans for part-worn tyres and fuel aren't cached in core (phase E), and the viewer asks for the
+ * followed car's every frame: the last few are kept here.
+ */
+const tyrePlanSets = new WeakMap<object, Map<string, LanePlans>>();
+const TYRE_PLANS_KEPT = 6;
 
 /** A racecraft decision in words, for the follow panel ("Dummy on Abreu", "Covers the inside late from Chen"). */
 export function decisionText(d: DecisionLog, name: (i: number) => string): string {
@@ -100,12 +107,45 @@ export class RaceAt {
     return d;
   }
 
-  /** The lane plans the driver was using at this time (grip and damage then). */
-  plans(i: number, style?: DriverStyle): LanePlans {
+  /** Car i's tyres and fuel at this time (phase E), or null when the race has them off. */
+  tyres(i: number): { temp: number; wear: number; fuel: number; grip: number } | null {
+    const log = this.r.tyreLog;
+    if (!log.length) return null;
+    const g = log[Math.min(log.length - 1, Math.floor(this.k / TYRE_LOG_EVERY))];
+    return { temp: g[i * 4], wear: g[i * 4 + 1], fuel: g[i * 4 + 2], grip: g[i * 4 + 3] };
+  }
+
+  /** The tyre grip share and mass car i's plans were made for at this time (1, 1 with tyres off). */
+  planLevels(i: number): { tyre: number; mass: number } {
+    let p = { tyre: 1, mass: 1 };
+    for (const e of this.r.planLog) if (e.car === i && e.t <= this.t) p = e;
+    return p;
+  }
+
+  /**
+   * The lane plans the driver was using at this time (grip, damage, tyres and fuel then), or with
+   * `fresh` the same car on new tyres at the spec's fuel (for comparing styles).
+   */
+  plans(i: number, style?: DriverStyle, fresh = false): LanePlans {
     const e = this.r.cars[i].entrant;
     const dmg = this.damage(i);
-    const spec = dmg > 0 ? { ...e.car, grip: e.car.grip * (1 - dmg) } : e.car;
-    return lanePlansFor(this.r.cars[i].lanes, spec, this.r.paceOf(e), { ...this.r.physics, gripLevel: this.gripLevel }, style ?? e.driver.style).plans;
+    let spec = dmg > 0 ? { ...e.car, grip: e.car.grip * (1 - dmg) } : e.car;
+    const { tyre, mass } = fresh ? { tyre: 1, mass: 1 } : this.planLevels(i);
+    if (tyre !== 1) spec = { ...spec, grip: spec.grip * tyre, downforce: (spec.downforce ?? 0) * tyre };
+    const physics = { ...this.r.physics, gripLevel: this.gripLevel };
+    const st = style ?? e.driver.style;
+    if (mass === 1) return lanePlansFor(this.r.cars[i].lanes, spec, this.r.paceOf(e), physics, st).plans;
+    const lanes = this.r.cars[i].lanes;
+    let tyrePlans = tyrePlanSets.get(lanes);
+    if (!tyrePlans) tyrePlanSets.set(lanes, (tyrePlans = new Map()));
+    const key = JSON.stringify([spec, mass, physics, st ?? null, this.r.paceOf(e)]);
+    let p = tyrePlans.get(key);
+    if (!p) {
+      p = lanePlansFor(lanes, spec, this.r.paceOf(e), physics, st, mass).plans;
+      tyrePlans.set(key, p);
+      if (tyrePlans.size > TYRE_PLANS_KEPT) tyrePlans.delete(tyrePlans.keys().next().value!);
+    } else { tyrePlans.delete(key); tyrePlans.set(key, p); }
+    return p;
   }
 
   /** Checkpoints car i had passed by now (index of the last one, -1 = none). */

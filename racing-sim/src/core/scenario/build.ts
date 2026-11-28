@@ -242,6 +242,7 @@ export function scenarioRaceOptions(s: Scenario, track: Track, lanes?: LaneSet):
     incidentRate: s.race.incidentRate ?? 1,
     safetyCar: s.race.safetyCar ?? 'off',
     start: s.race.start ?? 'grid',
+    tyres: { trackTemp: s.race.trackTemp, wear: s.race.tyreWear, fuel: s.race.fuel },
     events,
     ...(s.track.sectors ? { sectors: s.track.sectors } : {}),
   };

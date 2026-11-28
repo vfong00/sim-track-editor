@@ -114,6 +114,9 @@ describe('Phase 5: stopped and retired cars are avoided', () => {
     const L = r.track.length;
     for (let k = k0; k < r.frames.length; k++) {
       const f = r.frames[k];
+      // Once the marshals have cleared it the car is gone from the road (phase E: with tyres,
+      // cars first drove over the spot it had stood on, seeds 2 and 3).
+      if (f[x * F + 4] === STATUS.cleared) break;
       for (let j = 0; j < r.cars.length; j++) {
         if (j === x) continue;
         let ds = f[j * F] - f[x * F];

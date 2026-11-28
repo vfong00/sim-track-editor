@@ -26,7 +26,8 @@ describe('race margin', () => {
   });
 
   it('cars in a race plan at race pace', () => {
-    const r = new Race({ track: track7, lanes: lanes7, entrants: identicalField(2), laps: 1, seed: 1 });
+    // Tyres off: on cold tyres and carrying fuel the plans are for less grip (phase E; see tyres.test.ts).
+    const r = new Race({ track: track7, lanes: lanes7, entrants: identicalField(2), laps: 1, seed: 1, tyres: false });
     expect(r.paceOf(r.cars[0].entrant)).toBe(racePace(AVERAGE_DRIVER));
     expect(r.cars[0].plans.lapTime).toBe(lanePlansFor(lanes7, r.cars[0].entrant.car, racePace(AVERAGE_DRIVER)).plans.lapTime);
   });

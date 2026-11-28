@@ -568,7 +568,23 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     // (Monza T4/T5, four cars into it: the third and fourth only made contact). A class quicker
     // car goes by anywhere.
     const full = !lapping && contesting(front) > cornerRoom(corner, lim);
-    const go = close && (lapping || toCorner > 60) && me.rng.next() < want;
+    // Already side by side into the corner (phase E, the user's Monza s1 ruling on Hughes beside
+    // Chen into T11): race for it on the side I'm on, committed, on that side's line. In line mode
+    // a car alongside drove the racing line shifted across, far slower into the corner (200 km/h
+    // against Chen's 276 on the line), and was run into from behind.
+    const alongside = !lapping && corner !== null && front.gap < HIT_LEN && Math.abs(front.dd) >= HIT_W && toCorner <= 60 && toCorner > 0;
+    const go = close && (lapping || toCorner > 60 || alongside) && me.rng.next() < (alongside ? want + ALONGSIDE_URGE : want);
+    if (go && alongside && !full) {
+      const side = front.dd > 0 ? -1 : 1;
+      cr.mode = 'attack';
+      cr.other = front.j;
+      cr.side = side;
+      cr.corner = ci;
+      cr.commit = true;
+      cr.swapped = false;
+      cr.plan = side === corner!.dir ? 'inside' : 'outside';
+      choice = { role: 'attack', other: front.j, kind: 'stay', corner: ci };
+    } else
     if (go && full) {
       choice = { role: 'attack', other: front.j, kind: 'hold', corner: ci };
     } else if (go) {
@@ -944,6 +960,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   const ctl = { ...tc.ctl, vTarget: Math.min(tc.ctl.vTarget, vLane), effects, ...(cr.mode === 'attack' && cr.commit ? { lateralSpeed: COMMIT_LATERAL } : {}) };
   return { ctl, following: tc.following, mistake: started, ...(choice ? { choice } : {}) };
 }
+
+/** Extra urge to race for a corner when already side by side into it (phase E). */
+export const ALONGSIDE_URGE = 0.5;
 
 /** How far behind mine (m, centre to centre) a car on my inside can be and still have earned the corner: front wheels about level with my mirrors. */
 export const ROOM_LEVEL = 1.0;

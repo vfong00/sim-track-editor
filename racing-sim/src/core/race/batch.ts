@@ -84,6 +84,16 @@ export interface RunResult {
   racingPasses?: number;
   /** Lap-1 pinches (amended rule 3: a braking car moving across toward a car alongside), see `lap1Pinches`. */
   lap1Pinches?: number;
+  /** Swap-backs (phase E, tow ping-pong): a pass undone by the car passed within SWAP_BACK s. */
+  swapBacks?: number;
+  /** Lead changes. */
+  leadChanges?: number;
+  /**
+   * Lap-time trend (phase E, tyres and fuel): each finisher's two quickest of its last three laps
+   * less its two quickest of laps 2–4 (s, so one lap behind the safety car or off doesn't count),
+   * averaged over the finishers with six laps or more. Positive: slower at the end.
+   */
+  lapTrend?: number;
   /** Position-change score of this race (see `BatchSummary.chaos`). */
   chaos: number;
   /** Simulated race time (s). */
@@ -139,6 +149,9 @@ export function runOne(options: RaceOptions): RunResult {
     lap1Contacts: race.events.filter((e) => e.type === 'contact' && e.lap <= 1).length,
     racingPasses: race.events.filter((e) => e.type === 'pass' && !/ after /.test(e.text)).length,
     lap1Pinches: lap1Pinches(race),
+    swapBacks: swapBacks(race),
+    leadChanges: race.events.filter((e) => e.type === 'pass' && /^P1 /.test(e.text)).length,
+    lapTrend: lapTrend(race),
     chaos: moved / n / randomShuffle(n),
     time: race.t,
     decisions: race.decisions.map((d) => ({ car: d.car, role: d.role, kind: d.kind })),
@@ -195,6 +208,31 @@ export function summarize(runs: RunResult[], ms = 0): BatchSummary {
     chaos: of((r) => r.chaos),
     ms,
   };
+}
+
+/** A pass undone within this long (s) counts as a swap-back. */
+export const SWAP_BACK = 30;
+/** Passes undone by the car passed within SWAP_BACK s (B passes A, then A passes B). */
+export function swapBacks(r: Race): number {
+  const p = r.events.filter((e) => e.type === 'pass');
+  let n = 0;
+  p.forEach((a, k) => {
+    for (let m = k + 1; m < p.length && p[m].t - a.t < SWAP_BACK; m++) if (p[m].cars[0] === a.cars[1] && p[m].cars[1] === a.cars[0]) { n++; break; }
+  });
+  return n;
+}
+/** See `RunResult.lapTrend`. */
+export function lapTrend(r: Race): number {
+  const d: number[] = [];
+  for (const c of r.cars) {
+    const l = c.lapTimes;
+    if (c.dnf || l.length < 6) continue;
+    // The two quickest of each three, so a lap behind the safety car or an off doesn't count.
+    const two = (xs: number[]) => { const q = [...xs].sort((a, b) => a - b); return (q[0] + q[1]) / 2; };
+    d.push(two(l.slice(-3)) - two(l.slice(1, 4)));
+  }
+  // 0 with no car six laps in (NaN would break the baselines' JSON and paired comparisons).
+  return d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0;
 }
 
 /**

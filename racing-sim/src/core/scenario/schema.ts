@@ -120,6 +120,12 @@ export interface Scenario {
     incidentRate?: number;
     /** 'auto': the safety car comes out when a car stops for good on or beside the road. Default 'off'. */
     safetyCar?: 'off' | 'auto';
+    /** Track temperature, °C (default 30): hotter tracks warm the tyres sooner and overheat them more (phase E). */
+    trackTemp?: number;
+    /** Tyre wear multiplier (default 1: a set lasts about an hour of racing). */
+    tyreWear?: number;
+    /** Fuel at the start, minutes of running (default the race distance plus a lap; at most 60). */
+    fuel?: number;
   };
   physics?: { gripLevel?: number; slipstream?: number; dirtyAir?: number };
   cars: CarEntry[];
@@ -276,6 +282,9 @@ export const RANGES = {
   slipstream: [0, 0.6],
   dirtyAir: [0, 1],
   incidentRate: [0, 5],
+  trackTemp: [0, 60],
+  tyreWear: [0, 20],
+  fuel: [0, 60],
   fieldCount: [1, MAX_CARS],
   safetyCarLaps: [1, 10],
 } as const;
@@ -348,7 +357,7 @@ export function validateScenario(x: unknown): ScenarioError[] {
   validateTrack(v, 'track', x.track);
 
   let laps = Infinity;
-  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar'])) {
+  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar', 'trackTemp', 'tyreWear', 'fuel'])) {
     const r = x.race;
     if (num(v, 'race.laps', r.laps, RANGES.laps[0], RANGES.laps[1], { int: true })) laps = r.laps as number;
     oneOf(v, 'race.start', r.start, ['grid', 'rolling'], true);
@@ -356,6 +365,7 @@ export function validateScenario(x: unknown): ScenarioError[] {
     bool(v, 'race.incidents', r.incidents);
     num(v, 'race.incidentRate', r.incidentRate, RANGES.incidentRate[0], RANGES.incidentRate[1], { optional: true });
     oneOf(v, 'race.safetyCar', r.safetyCar, ['off', 'auto'], true);
+    for (const k of ['trackTemp', 'tyreWear', 'fuel'] as const) num(v, `race.${k}`, r[k], RANGES[k][0], RANGES[k][1], { optional: true });
   }
 
   if (x.physics !== undefined && object(v, 'physics', x.physics, [], ['gripLevel', 'slipstream', 'dirtyAir'])) {

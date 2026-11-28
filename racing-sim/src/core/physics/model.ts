@@ -194,17 +194,25 @@ export class CarModel {
   readonly physics: PhysicsParams;
 
   readonly use: GripUse;
+  /** Engine acceleration, m/s² (the spec's, divided by the mass). */
+  readonly accel: number;
   /** The grip-ellipse table for this car's exponent (built on first use). */
   private ellipseT?: Float64Array;
 
-  constructor(readonly spec: CarSpec, physics: Partial<PhysicsParams> = {}, use?: GripUse) {
+  /**
+   * `mass`: the car's mass relative to the spec (phase E: fuel). The spec's numbers are the car
+   * with an empty tank; a heavier car gets less from the engine, the downforce and the drag per
+   * kilogram, and the same from mechanical grip (friction scales with weight). Top speed holds.
+   */
+  constructor(readonly spec: CarSpec, physics: Partial<PhysicsParams> = {}, use?: GripUse, readonly mass = 1) {
     this.use = use ?? { ...FULL_USE, shape: spec.trail ?? 2 };
     this.physics = { ...DEFAULT_PHYSICS, ...physics };
     this.mu = spec.grip * this.physics.g * this.physics.gripLevel;
-    this.aero = (spec.downforce ?? 0) * this.physics.g * this.physics.gripLevel;
+    this.aero = ((spec.downforce ?? 0) * this.physics.g * this.physics.gripLevel) / mass;
+    this.accel = spec.accel / mass;
     // Thrust on a dry straight is min(engine, tires at top speed); drag balances it exactly there.
     const thrust = Math.min(spec.accel, (spec.grip + (spec.downforce ?? 0) * spec.topSpeed * spec.topSpeed) * this.physics.g);
-    this.cd = this.physics.drag ? thrust / (spec.topSpeed * spec.topSpeed) : 0;
+    this.cd = this.physics.drag ? thrust / (spec.topSpeed * spec.topSpeed) / mass : 0;
   }
 
   /** Grip limit at speed v (downforce grows with v²), including traffic effects. */
@@ -248,7 +256,7 @@ export class CarModel {
   /** Net forward acceleration available at speed v while cornering at `alat` (may be negative). */
   maxDrive(v: number, alat: number, f: Effects = NO_EFFECTS): number {
     if (this.cd === 0 && v >= this.spec.topSpeed) return 0;
-    return Math.min(this.spec.accel, this.use.drive * this.longitudinalGrip(v, alat, f)) - this.cd * f.drag * v * v;
+    return Math.min(this.accel, this.use.drive * this.longitudinalGrip(v, alat, f)) - this.cd * f.drag * v * v;
   }
 
   /** Net deceleration available at speed v while cornering at `alat` (positive number). */
