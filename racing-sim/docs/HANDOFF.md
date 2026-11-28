@@ -7,6 +7,18 @@ the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the 
 **Next: phase F of the racing sprint** (A–E are done), phases A–I in `docs/PLAN.md` → Feature map → "Next: the racing
 sprint". They run in order: each one changes what the next one tunes against.
 
+**Pending, any time (the user's ask, 2026-11-28, not started): docs slim-down and repo cleanup.**
+No sim behaviour changes. (1) Move finished history out of `docs/PLAN.md` into a new
+`docs/HISTORY.md`: Phases 0–7, "Done since Phase 6", A–E's detail, done items under Race starts,
+Overtaking bugs and Driving styles. PLAN keeps vision, design rules, architecture, scenario
+format, F–I and after, and Later/Dropped. Design rule 8 should say: stop the dev server when idle.
+(2) Move the A–D "what landed" sections below into HISTORY; keep the top, sprint loop, kickoff,
+E, racecraft rules, where things are, determinism, soft spots. No fact lost. (3) Propose deletions
+(dead exports, stale scripts, `baselines/phase-a`–`c` if unreferenced) and wait for the user's OK.
+Move the scratchpad watch-list tools (a scan for adjudication moments, a per-car decision logger)
+into `scripts/`. (4) List possible splits of `race.ts`, `racecraft.ts`, `view/main.ts`; don't do
+them. Done: `npm test` and typecheck pass; commit only when asked.
+
 ## Sprint loop (every phase)
 
 The user's order for each phase (agreed 2026-11-24):
