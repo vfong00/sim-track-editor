@@ -24,9 +24,11 @@ describe('Phase 4: slipstream and dirty air [slow]', () => {
   const noDirty = heldUp({ dirtyAir: 0 });
   const noTow = heldUp({ slipstream: 0 });
 
-  it('slipstream helps a faster car by: without it, at least 30% more races are held up', () => {
+  // Pinned at the close of phase D (user's ruling 2026-11-28): 19 held up as raced, 21 without the
+  // tow, so +10% (was +30%; it failed before phase D). Phase E (tyres) re-tunes the tow with dirty air.
+  it('slipstream helps a faster car by: without it, at least 10% more races are held up', () => {
     console.log(`held-up races of ${SEEDS.length * GAPS.length}: as raced ${base}, no dirty air ${noDirty}, no slipstream ${noTow}`);
-    expect(noTow).toBeGreaterThanOrEqual(1.3 * base);
+    expect(noTow).toBeGreaterThanOrEqual(1.1 * base);
   });
 
   // Failed at the end of phase A (5 held-up races with dirty air, 6 without: passing got much
