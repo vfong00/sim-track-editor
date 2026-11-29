@@ -15,6 +15,7 @@ import { drawTimeline, timelineDuration } from './timeline';
 import { deltaToBest, nextMode, sectorBoard, sectorCell, type SectorCell, TOWER_LABEL, TOWER_MODES, type TowerMode, fastestLaps, towerCell } from './tower';
 import { drawSpeedTrace, pedals, type TracePoint } from './trace';
 import { raceOver, raceSummary, summaryHtml } from './summary';
+import { type ChartKind, chartsHtml, fmtValue, type LapChart, lapChart, lapChartData } from './charts';
 import { qualiHtml, qualiSummary } from './quali';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -196,9 +197,33 @@ const summaryBox = $('summary');
 function setResult(open: boolean) {
   const s = S;
   const over = !!s && raceOver(s.race, new RaceAt(s.race, s.clock).k);
-  if (open && s && over) summaryBox.innerHTML = summaryHtml(s.label, raceSummary(s.race));
+  if (open && s && over && summaryBox.hidden) renderSummary();
   summaryBox.hidden = !(open && over);
   $('result').classList.toggle('on', !summaryBox.hidden);
+}
+
+/** The result panel's tab, and the Charts tab's highlighted cars (per race; null = the default pick). */
+let summaryTab: 'result' | 'charts' = 'result';
+let chartRace: Race | null = null;
+let chartHighlight: Set<number> | null = null;
+let lapChartNow: LapChart | null = null;
+let chartKind: ChartKind = 'laps';
+
+function renderSummary() {
+  const s = S;
+  if (!s) return;
+  const sum = raceSummary(s.race);
+  let charts = '';
+  if (summaryTab === 'charts') {
+    if (chartRace !== s.race) { chartRace = s.race; chartHighlight = null; }
+    const order = sum.rows.map((x) => x.i);
+    // Default: the podium and the car being followed.
+    chartHighlight ??= new Set([...order.slice(0, 3), followIdx].filter((i) => i >= 0 && i < s.race.cars.length));
+    const data = lapChartData(s.race, order);
+    lapChartNow = lapChart(data, chartHighlight, chartKind);
+    charts = chartsHtml(data, chartKind, chartHighlight, lapChartNow);
+  }
+  summaryBox.innerHTML = summaryHtml(s.label, sum, summaryTab, charts);
 }
 
 /** Watching a qualifying run: the race session to go back to, and who was followed there. */
@@ -447,7 +472,7 @@ function craftTag(mode: string, finished: boolean): string {
   return `<span class="tag ${mode}">${mode === 'attack' ? 'ATK' : 'DEF'}</span>`;
 }
 
-const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'cleared', 'grip', 'safety-car']);
+const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car']);
 let feedKey = '';
 /**
  * Event feed: passes, mistakes, contact and incidents up to the viewer clock, newest first. An
@@ -926,10 +951,43 @@ function buildControls() {
     const row = el.closest<HTMLElement>('tr[data-i]');
     if (row && !qualiBack) { followIdx = Number(row.dataset.i); if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
   });
+  // Charts tab: hover a lap for its time (nearest point, highlighted lines first).
+  summaryBox.addEventListener('pointermove', (e) => {
+    const svg = (e.target as Element).closest?.('svg.lapchart') as SVGSVGElement | null;
+    const tip = summaryBox.querySelector<HTMLElement>('.charts .tip');
+    const g = summaryBox.querySelector('svg.lapchart .hover');
+    if (!tip || !g) return;
+    const box = svg?.getBoundingClientRect();
+    const p = svg && box && lapChartNow ? lapChartNow.nearest((e.clientX - box.left) * (svg.viewBox.baseVal.width / box.width), (e.clientY - box.top) * (svg.viewBox.baseVal.height / box.height)) : null;
+    if (!p || !box || !svg) { tip.hidden = true; g.innerHTML = ''; return; }
+    const color = S?.race.cars[p.i].entrant.color ?? '#fff';
+    g.innerHTML = `<circle cx="${p.x}" cy="${p.y}" r="5" fill="${color}" stroke="#14161a" stroke-width="2"/>`;
+    tip.innerHTML = `<b>${p.name}</b> · lap ${p.lap}<br>${fmtValue(chartKind, p.value)}`;
+    tip.hidden = false;
+    const k = box.width / svg.viewBox.baseVal.width;
+    tip.style.left = `${p.x * k + 10}px`;
+    tip.style.top = `${p.y * k - 10}px`;
+  });
+  summaryBox.addEventListener('pointerleave', () => {
+    const tip = summaryBox.querySelector<HTMLElement>('.charts .tip');
+    if (tip) tip.hidden = true;
+  });
   // Result panel: × closes it; a row follows that driver.
   summaryBox.addEventListener('click', (e) => {
     const el = e.target as HTMLElement;
     if (el.closest('.x')) { setResult(false); return; }
+    const tab = el.closest<HTMLElement>('[data-tab]');
+    if (tab) { summaryTab = tab.dataset.tab as typeof summaryTab; renderSummary(); return; }
+    const kind = el.closest<HTMLElement>('[data-chart]');
+    if (kind) { chartKind = kind.dataset.chart as ChartKind; renderSummary(); return; }
+    const chip = el.closest<HTMLElement>('[data-hl]');
+    const line = el.closest<SVGElement>('.lapchart path[data-i]');
+    const hl = chip ? Number(chip.dataset.hl) : line ? Number(line.dataset.i) : -1;
+    if (hl >= 0 && chartHighlight) {
+      if (!chartHighlight.delete(hl)) chartHighlight.add(hl);
+      renderSummary();
+      return;
+    }
     const row = el.closest<HTMLElement>('tr[data-i]');
     if (row) { followIdx = Number(row.dataset.i); if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
   });
@@ -1176,7 +1234,8 @@ async function initial(): Promise<Scenario> {
     showErrors(res.errors.map(formatError));
   }
   const ex = params.get('scenario');
-  if (ex && EXAMPLES[ex]) return EXAMPLES[ex];
+  // ?scenario=<example>&seed=N: that example at race seed N (adjudication and watch lists).
+  if (ex && EXAMPLES[ex]) return params.has('seed') ? { ...EXAMPLES[ex], seed: Number(params.get('seed')) } : EXAMPLES[ex];
   if (ex) console.warn(`[racing-sim] no example scenario "${ex}" (have: ${Object.keys(EXAMPLES).join(', ')})`);
   // No URL settings at all: open on a real track rather than a generated one.
   if (![...params.keys()].length && EXAMPLES[DEFAULT_EXAMPLE]) return EXAMPLES[DEFAULT_EXAMPLE];

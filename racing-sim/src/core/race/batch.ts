@@ -86,6 +86,9 @@ export interface RunResult {
   lap1Pinches?: number;
   /** Swap-backs (phase E, tow ping-pong): a pass undone by the car passed within SWAP_BACK s. */
   swapBacks?: number;
+  /** Punctures (phase E2), and those from worn tyres. */
+  punctures?: number;
+  wornPunctures?: number;
   /** Lead changes. */
   leadChanges?: number;
   /**
@@ -150,6 +153,8 @@ export function runOne(options: RaceOptions): RunResult {
     racingPasses: race.events.filter((e) => e.type === 'pass' && !/ after /.test(e.text)).length,
     lap1Pinches: lap1Pinches(race),
     swapBacks: swapBacks(race),
+    punctures: race.events.filter((e) => e.type === 'puncture').length,
+    wornPunctures: race.events.filter((e) => e.type === 'puncture' && / on worn tyres /.test(e.text)).length,
     leadChanges: race.events.filter((e) => e.type === 'pass' && /^P1 /.test(e.text)).length,
     lapTrend: lapTrend(race),
     chaos: moved / n / randomShuffle(n),

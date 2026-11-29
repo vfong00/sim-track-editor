@@ -119,6 +119,7 @@
       .ev.off .tx, .ev.rejoin .tx { color: #a9c79a; }
       .ev.spin .tx { color: #ffb347; }
       .ev.crash .tx, .ev.retire .tx { color: #ff6b6b; font-weight: 600; }
+      .ev.puncture .tx { color: #ffb347; font-weight: 600; }
       .ev.cleared .tx { color: #9aa3ad; }
       #tower .grip { color: #7cc8ff; font-weight: 600; }
       #tower .scb { background: #ffb000; color: #1a1400; font-weight: 700; text-align: center; border-radius: 3px; padding: 2px; margin: 0 0 4px; letter-spacing: .05em; }
@@ -176,6 +177,27 @@
       #summary .up, #quali .up { color: #9fd18b; }
       #summary .dn, #quali .dn { color: #ef7d6f; }
       #summary .eq, #quali .eq { opacity: .4; }
+      #summary .hd > span:first-child { flex: 1; }
+      #summary .tabs { display: flex; gap: 2px; }
+      #summary .tab { padding: 2px 10px; font-size: 12px; font-weight: 400; opacity: .6; }
+      #summary .tab.on { opacity: 1; border-color: #5a616d; background: #2a2f38; }
+      #summary .charts { padding-top: 8px; }
+      #summary .ctitle { font-size: 12px; opacity: .8; margin-bottom: 4px; }
+      #summary .ctitle .note { opacity: .75; margin-left: 10px; font-size: 11px; }
+      #summary .kinds { display: inline-flex; gap: 2px; }
+      #summary .ck { padding: 1px 8px; font-size: 11px; opacity: .6; }
+      #summary .ck.on { opacity: 1; border-color: #5a616d; background: #2a2f38; }
+      #summary .scsw { display: inline-block; width: 10px; height: 10px; background: rgba(217,180,74,.3); border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+      #summary .cwrap { position: relative; }
+      #summary svg.lapchart { display: block; width: min(760px, calc(100vw - 56px)); height: auto; }
+      #summary svg.lapchart .ax { fill: #8a919c; font-size: 11px; }
+      #summary svg.lapchart .lbl { fill: #e6e8eb; font-size: 11px; }
+      #summary svg.lapchart path[data-i] { cursor: pointer; }
+      #summary .tip { position: absolute; pointer-events: none; background: #0f1114; border: 1px solid #2a2f38; border-radius: 4px; padding: 4px 7px; font-size: 11px; line-height: 1.4; white-space: nowrap; }
+      #summary .tip[hidden] { display: none; }
+      #summary .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-width: min(760px, calc(100vw - 56px)); }
+      #summary .chip { padding: 1px 7px; font-size: 11px; opacity: .5; }
+      #summary .chip.on { opacity: 1; border-color: #5a616d; }
     </style>
   </head>
   <body>

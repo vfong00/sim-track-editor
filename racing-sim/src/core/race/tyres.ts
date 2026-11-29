@@ -171,6 +171,34 @@ export interface TyreState {
   wear: number;
   /** Minutes of fuel left (at the reference lap's engine work). */
   fuel: number;
+  /** A puncture (phase E2): the car drives on to the flag on PUNCTURE.grip, or retires. */
+  punctured?: boolean;
+}
+
+/**
+ * Punctures (phase E2, the user's rules, 2026-11-29): a chance each time a car runs off the road
+ * at speed, and from deep wear (none below `from`, rising with the square of the wear past it,
+ * times more on a tyre over the window). On its last lap the driver pushes on to the flag on what
+ * grip is left; earlier, they retire (until pit stops give them a limp back to the box).
+ */
+export const PUNCTURE = {
+  /** Chance per off at over `offSpeed` m/s (gravel, kerb edges, debris in the run-off). */
+  off: 0.02,
+  offSpeed: 15,
+  /** Wear where the risk starts, and the risk per second on a worn-out tyre in the window (~5% a lap of 80 s). */
+  from: 0.9,
+  rate: 0.0006,
+  /** Over the window the risk is (1 + (temp − TYRE.hi) / hot) times higher: 3× at 125 °C. */
+  hot: 10,
+  /** Grip a punctured tyre leaves the car (a share, on top of wear and temperature). */
+  grip: 0.6,
+};
+
+/** Puncture risk per second from wear and heat (0 below PUNCTURE.from). */
+export function punctureRisk(t: TyreState): number {
+  if (t.punctured || t.wear <= PUNCTURE.from) return 0;
+  const w = (Math.min(1, t.wear) - PUNCTURE.from) / (1 - PUNCTURE.from);
+  return PUNCTURE.rate * w * w * (1 + Math.max(0, t.temp - TYRE.hi) / PUNCTURE.hot);
 }
 
 /** Grip share from the temperature window. */
@@ -187,7 +215,7 @@ export function wearGrip(wear: number): number {
   return 1 - TYRE.wearLoss * w - TYRE.cliffLoss * c * c;
 }
 
-export const tyreGrip = (t: TyreState) => tempGrip(t.temp) * wearGrip(t.wear);
+export const tyreGrip = (t: TyreState) => tempGrip(t.temp) * wearGrip(t.wear) * (t.punctured ? PUNCTURE.grip : 1);
 
 /** The car's mass relative to the spec (the car with FUEL.specMinutes of fuel). */
 export const fuelMass = (fuel: number) => (1 + (FUEL.mass * fuel) / 60) / (1 + (FUEL.mass * FUEL.specMinutes) / 60);

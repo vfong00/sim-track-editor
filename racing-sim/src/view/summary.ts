@@ -120,7 +120,10 @@ export function raceSummary(r: Race): RaceSummary {
 }
 
 /** The summary as HTML for the overlay panel. */
-export function summaryHtml(title: string, s: RaceSummary): string {
+export function summaryHtml(title: string, s: RaceSummary, tab: 'result' | 'charts' = 'result', charts = ''): string {
+  const tabs = `<span class="tabs"><button class="tab${tab === 'result' ? ' on' : ''}" data-tab="result">Result</button><button class="tab${tab === 'charts' ? ' on' : ''}" data-tab="charts">Charts</button></span>`;
+  const head = `<div class="hd"><span>Result · ${title}</span>${tabs}<button class="x" title="Close (Esc)">×</button></div>`;
+  if (tab === 'charts') return `${head}${charts}`;
   const gained = (g: number) => (g > 0 ? `<span class="up">▲${g}</span>` : g < 0 ? `<span class="dn">▼${-g}</span>` : '<span class="eq">–</span>');
   const rows = s.rows.map((x) => `<tr class="${x.dnf ? 'out' : ''}" data-i="${x.i}">
     <td class="p">${x.dnf ? '' : x.pos}</td><td><span class="sw" style="background:${x.color}"></span>${x.name}</td>
@@ -131,7 +134,7 @@ export function summaryHtml(title: string, s: RaceSummary): string {
     s.mover ? `Most places gained <b>${s.mover.name}</b> +${s.mover.gained}` : '',
     `${s.passes} pass${s.passes === 1 ? '' : 'es'} · ${s.contacts} contact${s.contacts === 1 ? '' : 's'} · ${s.incidents} incident${s.incidents === 1 ? '' : 's'} · ${s.dnfs} DNF`,
   ].filter(Boolean).map((f) => `<div>${f}</div>`).join('');
-  return `<div class="hd"><span>Result · ${title}</span><button class="x" title="Close (Esc)">×</button></div>
+  return `${head}
     <div class="facts">${facts}</div>
     <table><thead><tr><th></th><th>Driver</th>${s.multiCar ? '<th>Car</th>' : ''}<th class="n">Grid</th>${s.timedGrid ? '<th class="n" title="The lap that set the grid">Quali</th>' : ''}<th class="n">+/−</th><th class="n">Time</th><th class="n">Best</th><th class="n" title="Best sector 1 (purple: best in class)">S1</th><th class="n" title="Best sector 2">S2</th><th class="n" title="Best sector 3">S3</th><th class="n" title="Best sectors added up">Ideal</th><th class="n" title="Passes made">Pass</th><th class="n" title="Offs, spins and crashes">Inc</th></tr></thead>
     <tbody>${rows}</tbody></table>`;

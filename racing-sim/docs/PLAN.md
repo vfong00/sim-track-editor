@@ -140,29 +140,67 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   than others (Later).
 - A–D: scope, outcome and what landed are in git history (c0417b2: this section and the
   handoff's "Phase A–D: what landed").
-- **F. Pit stops and strategy.** L
-  - A pit lane (path, speed limit, boxes) and stops: tyres, refuels. (Since E: no refuelling;
-    the user ruled no races over an hour, so no fuel stops. See the handoff → "Phase E".)
-  - Strategy: stint length, undercut and overcut.
-  - The traced tracks have no pit lane geometry, so it's drawn by hand per track for now.
-  - Long races (shelved below) if stints need more than 60 minutes.
-- **G. Rain.** M–L
+- **Reordered 2026-11-29 (the user's call).** Pit stops wait for the real-map remap: a pit lane
+  drawn by hand on a traced track would be guesswork. Tyre management waits for pit stops: the
+  team's view of the tyres (lap times, the field's state) only exists with a pit wall, and a
+  driver-only version would have to be unpicked then. Rain waits for pit stops, since it needs
+  them to change tyres. The old F (pit stops) became G with tyre management in it.
+- **E2. A grab bag of fixes after E (the user's name for it).** S–M. Built 2026-11-29, in
+  review; F starts in a new session once the user is happy with E2. What landed is in the
+  handoff → "Phase E2".
+  - Punctures: a chance on each trip off the road, and from deep wear (none below 90% worn,
+    rising steeply to 100%, more when the tyre is hot). On the last lap the driver limps on to
+    the flag; a lap earlier only if they think they can still beat someone to it; earlier still
+    they retire (until G's pit lane gives them a limp back to the box). A punctured car that
+    endangers others is a penalty (I), not modelled yet.
+  - A retiring car drives off the road into the run-off and stops there, so it needs no flag.
+    Only a car stopped on the road (a crash, a spin it can't rejoin from) is a hazard. Marshals
+    clear a car in the run-off sooner (20 s) than one on the road (40 s).
+  - The result panel's Charts tab: lap times, gap to the leader, position.
+  - Long one-set races to see them in: `scenarios/f1-constructors-monza-long.json` (40 laps).
+  - Worn tyres alone never retire a car. Drivers going all out late in a race, by their grip
+    left and their risk-taking, is tyre management: G (the user, 2026-11-29).
+- **F. Real-map tracks.** M–L ("Real-map tracks" below, pulled into the sprint): the watch
+  tracks (Monza, Yas, Laguna) from OpenStreetMap geometry, with their pit lanes where mapped,
+  so G gets a real lane. Needs the user's input before anything is sent to OSM.
+- **G. Pit stops, strategy and tyre management.** L
+  - A pit lane (path, speed limit, boxes) from F's geometry, and stops for tyres. No refuelling:
+    the user ruled no races over an hour, so no fuel stops (see the handoff → "Phase E").
+  - Strategy: compounds (one tyre that lasts an hour gives no reason to stop), stint length,
+    undercut and overcut. Fuel and wear effects tuned per class with the compounds (E's numbers
+    are fine for now: the user, 2026-11-29). A first design sketch and its open questions
+    (blankets, stop times, unsafe release, the safety car's cheap stop) were put to the user on
+    2026-11-29 and deferred with the phase.
+  - Tyre management, the user's split: about 60% the driver (feels the tyres running hot or
+    worn and drives to it), about 20% the team (compares lap times and tyre state across the
+    field), and about 20% either way (overtaking and aggression: the engineer says the tyres are
+    good or bad, the driver budgets grip and risk). The user's rulings on the driver's part
+    (2026-11-29): no fixed cost per lap; a driver who must make a set last nurses it to arrive
+    very worn at the flag, one with grip to spare pushes above race pace (and risks more); in a
+    fight, a mix of fighting and saving, more likely to fight later and for a higher place;
+    less consistent drivers misjudge it more. Roster styles stand as they are.
+- **H. Rain.** M–L
   - Not a flat slowdown. Uniform lower grip barely moves the best line. Rain lines come from
     grip that varies across the road: the rubbered racing line, paint and kerbs get slippery,
     so drivers go off line; standing water in places; a dry line that forms on the racing
     line as it dries. Exits are traction limited, so lines go more V shaped (brake straight,
     turn, get the car straight early).
   - Reuses A's surface grip layer, plus wet, intermediate and slick tyres (E) and the stop to
-    change them (F). Spray makes following harder.
-- **H. Marshalling.** M–L ("Marshalling, flags and penalties" below)
+    change them (G). Spray makes following harder.
+- **I. Marshalling.** M–L ("Marshalling, flags and penalties" below)
   - Flags, VSC, safety car and red flag, penalties judged from the blame already recorded,
-    avoiding action and track limits, the stewards' room.
-- **I. Auto-director and a first playable mode.** M
+    avoiding action and track limits, the stewards' room. Also E's MX-5 T3 queue pile-up: cars
+    arriving at a stopped car need a yellow flag to slow them. Today there are no yellows at
+    all: crashed cars stay where they stop until marshals clear them (40 s), and only scenarios
+    with `safetyCar: "auto"` react to a stopped car.
+  - Debris (the user's idea): contacts and crashes leave debris on the road, which can cause
+    punctures (E2's) until marshals clear it, under a yellow.
+- **J. Auto-director and a first playable mode.** M
   - The director camera follows battles and cuts to incidents.
   - "You be the steward": the director takes you to each incident, you make the call, and it
     shows how close you were to the auto-marshal's decision.
 
-**After the sprint (standalone)**: real-map tracks (XL), corner names with them, scenery and
+**After the sprint (standalone)**: real-map tracks beyond the watch tracks, corner names with them, scenery and
 track looks, phone layout, other playability.
 
 **Race starts: still open** M
@@ -182,7 +220,7 @@ track looks, phone layout, other playability.
   standing vs rolling (a rolling start should be calmer and shuffle the order less), and how
   much the reaction and launch spread moves the order before T1.
 
-**Real-map tracks (its own session)** M
+**Real-map tracks (sprint phase G for the watch tracks)** M
 - Build tracks from OpenStreetMap geometry instead of traced images: road ways converted to
   metres and fed in as a drawn track (true length and corner radii, no tracing blur). OSM maps
   most circuits as `highway=raceway`.
@@ -304,6 +342,8 @@ Some of this can wait for driving styles. Some of it is logic we can fix now.
   corners if you set up for them). Attacks are decided per corner; a driver giving up a little
   in one corner to get a run into the next isn't modelled, so twisty tracks pass less than they
   should with the best drivers.
+- Tyres per corner (the user, 2026-11-29): a temperature per tyre, and graining (a cold or
+  sliding tyre tears its surface and loses grip for a while, then cleans up).
 - Tracks that are harder on tyres than others (phase E calibrates heat and wear per class and
   track, so every track uses a set in an hour at the reference pace).
 - Vehicle dynamics (from phase D, the user's point: the car decides the style). The car is a

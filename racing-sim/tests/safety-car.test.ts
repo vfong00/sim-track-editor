@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AVERAGE_DRIVER, CAR_LENGTH, dWall, identicalField, INCIDENTS, loadScenario, Race, type Scenario, STATUS } from '../src/core';
+import { AVERAGE_DRIVER, CAR_LENGTH, CAR_WIDTH, dWall, identicalField, INCIDENTS, loadScenario, Race, type Scenario, STATUS } from '../src/core';
 import { lanes7, track7 } from './racing-helpers';
 
 const BASE = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/safety-car.json', import.meta.url)), 'utf8')) as Scenario;
@@ -97,25 +97,42 @@ describe('Phase 6: safety car', () => {
     expect(a.scLog).toEqual(b.scLog);
   });
 
-  it("'auto' sends it out when a car stops on track, with the stop as its cause; 'off' does not", () => {
-    const s = (sc: 'auto' | 'off'): Scenario => ({
-      ...BASE, events: [], race: { laps: 4, safetyCar: sc },
-      drivers: [{ name: 'Ace', car: 'standard', speed: 0.8 }], field: { count: 7, car: 'standard' },
-      // The leader's engine fails: it coasts to a stop at the side of the road.
-    } as Scenario);
-    const auto = new Race(loadScenario({ ...s('auto'), events: [{ lap: 2, type: 'retire', driver: 'Ace' }] }).options).run();
+  const field = (sc: 'auto' | 'off'): Scenario => ({
+    ...BASE, events: [], race: { laps: 4, safetyCar: sc },
+    drivers: [{ name: 'Ace', car: 'standard', speed: 0.8 }], field: { count: 7, car: 'standard' },
+  } as Scenario);
+
+  it("'auto' sends it out when a car crashes out on the road, with the crash as its cause; 'off' does not", () => {
+    // Staged: the leader crashes on lap 2, mid-road, and slides to a stop there.
+    const crashed = (sc: 'auto' | 'off') => {
+      const r = new Race(loadScenario(field(sc)).options);
+      while (r.leaderLap < 2) r.step();
+      r.crash(r.order()[0]);
+      return r.run();
+    };
+    const auto = crashed('auto');
     const dep = auto.events.findIndex((e) => e.type === 'safety-car');
     expect(dep).toBeGreaterThan(-1);
     expect(auto.events[dep].text).toMatch(/^Safety car: Ace stopped at /);
-    expect(auto.events[auto.events[dep].cause!].type).toBe('retire');
+    expect(auto.events[auto.events[dep].cause!].type).toBe('crash');
     expect(auto.finished).toBe(true);
-    const off = new Race(loadScenario({ ...s('off'), events: [{ lap: 2, type: 'retire', driver: 'Ace' }] }).options).run();
-    expect(off.events.some((e) => e.type === 'safety-car')).toBe(false);
+    expect(crashed('off').events.some((e) => e.type === 'safety-car')).toBe(false);
+  });
+
+  it("phase E2: a retiring car drives off into the run-off, so even 'auto' needs no safety car", () => {
+    const r = new Race(loadScenario({ ...field('auto'), events: [{ lap: 2, type: 'retire', driver: 'Ace' }] }).options).run();
+    expect(r.events.some((e) => e.type === 'retire')).toBe(true);
+    expect(r.events.some((e) => e.type === 'safety-car')).toBe(false);
+    const ace = r.cars.find((c) => c.entrant.driver.name === 'Ace')!;
+    expect(Math.abs(ace.d)).toBeGreaterThan(r.track.width / 2 + CAR_WIDTH);
   });
 });
 
 describe('Phase 5 fix: a beached car retires', () => {
-  it('a car stuck in the run-off against a wreck retires instead of holding up the finish for ever', () => {
+  it('a car boxed in by wrecks in the run-off waits for the marshals and finishes (phase E2: run-off wrecks go first)', () => {
+    // Wrecks clear of the road are cleared after INCIDENTS.clearAfterOff, before a stuck car gives
+    // up (stuckAfter), so the boxed-in car drives on once they're gone. (Phase 5 had it retire.)
+    expect(INCIDENTS.clearAfterOff).toBeLessThan(INCIDENTS.stuckAfter);
     // Staged (organic beachings depend on one exact crash, which any physics change moves): car 0
     // wrecked against the outside barrier, car 1 stopped nose-to-tail behind it in the run-off and
     // car 2 wrecked alongside car 1, so car 1 has no way out.
@@ -135,9 +152,9 @@ describe('Phase 5 fix: a beached car retires', () => {
     r.retire(2);
     while (!r.finished && r.t < 600) r.step();
     expect(r.finished).toBe(true);
-    const stuck = r.events.find((e) => e.type === 'retire' && /is stuck at .* and retires/.test(e.text));
-    expect(stuck?.text.startsWith(r.name(1))).toBe(true);
-    expect(r.events[stuck!.cause!].type).toBe('off');
+    expect(r.events.filter((e) => e.type === 'cleared').map((e) => e.cars[0]).sort()).toEqual([0, 2]);
+    expect(r.cars[1].dnf).toBe(false);
+    expect(r.cars[1].finished).toBe(true);
   });
 });
 
@@ -152,7 +169,8 @@ describe('marshals clear wrecks', () => {
     while (r.t < restAt + INCIDENTS.clearAfter + 1) r.step();
     const ev = r.events.find((e) => e.type === 'cleared');
     expect(ev?.cars).toEqual([0]);
-    expect(ev!.t - restAt).toBeCloseTo(INCIDENTS.clearAfter, 0);
+    // It parked in the run-off (phase E2), so the marshals are quicker.
+    expect(ev!.t - restAt).toBeCloseTo(INCIDENTS.clearAfterOff, 0);
     expect(r.frames[r.frames.length - 1][4]).toBe(STATUS.cleared);
     // Nobody can touch it afterwards, and the others never queue behind it.
     while (!r.finished) r.step();

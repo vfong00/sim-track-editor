@@ -7,9 +7,9 @@ import { makeRng, type Rng } from '../rng';
 import type { Track } from '../track/track';
 import { type CarState, type Controls, newCarState, stepCar } from './car';
 import { type Contact, resolveCollisions } from './collide';
-import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet } from './lanes';
+import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, RUNOFF } from './lanes';
 import { DT } from './lap';
-import { engineWork, FUEL, fuelMass, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
+import { engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 
 export interface RaceOptions {
   track: Track;
@@ -102,7 +102,7 @@ export type ScriptedEvent =
   | { lap: number; type: 'spin' | 'retire'; car: number; note?: string }
   | { lap: number; type: 'safety-car'; laps: number; note?: string };
 
-export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish';
+export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish';
 
 export interface RaceEvent {
   t: number;
@@ -186,6 +186,8 @@ export const INCIDENTS = {
    * obstacle (without this, a pile-up at one corner could block the whole field for good).
    */
   clearAfter: 40,
+  /** …and this long for a car at rest clear of the road (phase E2: a retired car parked in the run-off). */
+  clearAfterOff: 20,
 };
 
 /**
@@ -274,6 +276,8 @@ export interface RaceCar {
   /** The tyre grip share and mass the current plans were made for. */
   planTyre: number;
   planMass: number;
+  /** Puncture draws only (phase E2). */
+  punctureRng: Rng;
 }
 
 export interface RaceStats {
@@ -467,6 +471,8 @@ export class Race {
         status: 'run', dnf: false, fixed: false, yaw: 0, yawRate: 0, drift: 0, vSpin: 0, restartAt: 0, offEvent: -1, cause: -1,
         lastSlideLog: -Infinity, lastSlideT: -Infinity, lastTouchT: -Infinity, lastTouchWith: -1, lastTouchLevel: true, edgeT: NaN, damage: 0, damageLevel: 0, stillSince: NaN, outSince: NaN, cleared: false, crossTimes: [],
         tyre, tyreCal: cal, planTyre, planMass: pm,
+        // Its own stream (phase E2): a puncture draw never moves the car's other random choices.
+        punctureRng: makeRng(((opts.seed >>> 0) * 31 + 0x5bd1e995 + idx * 7919) >>> 0),
       };
     });
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
@@ -539,6 +545,9 @@ export class Race {
     const engine = run ? engineWork(st.aLong + c.model.cd * (ctl.effects?.drag ?? 1) * st.v * st.v, st.v) : 0;
     stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt);
     if (!run) return;
+    // A worn tyre, hot most of all, can fail (phase E2). No draw below PUNCTURE.from.
+    const risk = punctureRisk(t);
+    if (risk > 0 && c.punctureRng.next() < risk * this.dt) this.puncture(c, `at ${this.cornerName(st.s)}`, 'on worn tyres');
     const g = tyreGrip(t), m = fuelMass(t.fuel);
     // On the cold first lap a car keeps the plan it started with until grip falls below it: each
     // car re-planning up as its own tyres warmed had the pack driving to different speeds, and
@@ -812,9 +821,16 @@ export class Race {
       if (this.t < c.startDelay || c.status === 'stopped' || c.status === 'out') return { vTarget: 0, deltaTarget: c.st.delta };
       if (c.status === 'spin' || c.status === 'crash') return { vTarget: 0, deltaTarget: c.st.delta, free: true };
       if (c.status === 'retiring') {
-        // Losing power: slow down gently and pull over to the nearer edge of the road.
-        const edge = (c.d >= 0 ? 1 : -1) * (this.lanes.lim - 0.3);
-        return { vTarget: Math.max(0, c.st.v - 4 * this.dt), deltaTarget: edge - c.lanes.lineD(c.st.s) };
+        // Losing power: slow down gently and drive off the nearer side of the road into the
+        // run-off, well clear of the edge (phase E2: a retired car needs no flag). One already
+        // further out stays where it is.
+        // It keeps rolling at a crawl until it is there (stopping short left slow retirements on
+        // the road).
+        const side = c.d >= 0 ? 1 : -1;
+        const park = side * Math.max(Math.abs(c.d), this.track.width / 2 + RETIRE_PARK);
+        const parked = Math.abs(c.d) >= this.track.width / 2 + RETIRE_PARK - 0.5;
+        const vTarget = parked ? Math.max(0, c.st.v - 4 * this.dt) : Math.max(Math.min(c.st.v, RETIRE_CRAWL), c.st.v - 4 * this.dt);
+        return { vTarget, deltaTarget: park - c.lanes.lineD(c.st.s), runWide: true };
       }
       const ctl = this.controls(i, this.neighbours(i));
       if (this.sc && !c.finished) {
@@ -931,10 +947,12 @@ export class Race {
   }
 
   /**
-   * Retire car i on the spot (a mechanical failure; Phase 6 scenarios and the checks use it): it
-   * stops dead where it is and stays there as an obstacle, like a crashed car.
+   * Retire car i (a mechanical failure or a puncture; Phase 6 scenarios and the checks use it):
+   * it slows and drives off the road into the run-off (phase E2: the user's rule, so it needs no
+   * flag), and stays there as an obstacle until the marshals clear it. `why` is said in the event
+   * ("with a puncture"), and `cause` is the event that led to it.
    */
-  retire(i: number, stuck = false): void {
+  retire(i: number, stuck = false, why = '', cause?: number): void {
     const c = this.cars[i];
     if (c.dnf || c.finished) return;
     c.status = 'retiring';
@@ -942,14 +960,59 @@ export class Race {
     c.craft.mistake = null;
     c.craft.mode = 'line';
     const where = this.cornerName(c.st.s);
-    this.emit('retire', [i], stuck ? `${this.name(i)} is stuck at ${where} and retires` : `${this.name(i)} retires at ${where}`,
-      stuck && c.offEvent >= 0 ? c.offEvent : undefined);
+    this.emit('retire', [i], stuck ? `${this.name(i)} is stuck at ${where} and retires` : `${this.name(i)} retires${why ? ` ${why}` : ''} at ${where}`,
+      cause ?? (stuck && c.offEvent >= 0 ? c.offEvent : undefined));
+  }
+
+  /**
+   * A puncture (phase E2). On its last lap (or once the leader has the flag) the driver pushes on
+   * to the finish on what grip the tyre leaves; earlier, they retire.
+   */
+  private puncture(c: RaceCar, where: string, how: string, cause?: number): void {
+    if (!c.tyre || c.tyre.punctured || c.dnf || c.finished) return;
+    c.tyre.punctured = true;
+    const last = c.crossings >= this.laps - 1 || this.leaderFinished;
+    // One lap more to go: limp on only if the car can still beat someone to the flag (the user's
+    // rule, 2026-11-29).
+    const beats = !last && c.crossings === this.laps - 2 ? this.limpBeats(c) : -1;
+    const tail = last ? ': last lap, pushes on to the flag' : beats >= 0 ? `: limps on, still ahead of ${this.name(beats)} at the flag` : '';
+    const ev = this.emit('puncture', [c.idx], `${this.name(c.idx)} has a puncture ${how} ${where}${tail}`, cause);
+    if (!last && beats < 0) this.retire(c.idx, false, 'with a puncture', ev);
+  }
+
+  /**
+   * A punctured car with up to two laps left: a running car behind it that it would still beat to
+   * the flag at its punctured lap time (each car at its plan's lap time from where it is now), or
+   * -1 if none.
+   */
+  private limpBeats(c: RaceCar): number {
+    const L = this.track.length;
+    const rem = (this.laps * L - c.st.dist) / L;
+    const limp = this.plansFor(c.entrant, c.damageLevel, planGrip(tyreGrip(c.tyre!)), c.planMass).plans.lapTime;
+    const mine = rem * limp;
+    // Named: the one it beats by least (the place at stake).
+    let best = -1, margin = Infinity;
+    for (const j of this.order()) {
+      const o = this.cars[j];
+      if (o === c || o.dnf || o.finished || o.status !== 'run' || o.st.dist >= c.st.dist) continue;
+      const gap = this.gapTo(j, c.idx);
+      if (!Number.isFinite(gap)) continue;
+      const m = gap + rem * o.plans.lapTime - mine;
+      if (m > 0 && m < margin) { margin = m; best = j; }
+    }
+    return best;
   }
 
   /** Spin car i now (a scenario hook, e.g. oil on the track; the checks use it). */
   spin(i: number): void {
     const c = this.cars[i];
     if (c.status === 'run' && !c.finished) this.startSpin(c, -1);
+  }
+
+  /** Crash car i now: it slides to a stop where it is, out of the race (a hook for the checks). */
+  crash(i: number): void {
+    const c = this.cars[i];
+    if (!c.dnf && !c.finished && this.canCrash(c)) this.startCrash(c, -1);
   }
 
   /** A car's incident scale, times the race's incidentRate. */
@@ -990,7 +1053,8 @@ export class Race {
     const I = INCIDENTS, dt = this.dt;
     for (const c of this.cars) {
       if (c.status === 'out') {
-        if (!c.cleared && this.t - c.outSince > I.clearAfter) {
+        const offRoad = Math.abs(c.d) > this.track.width / 2 + CAR_WIDTH;
+        if (!c.cleared && this.t - c.outSince > (offRoad ? I.clearAfterOff : I.clearAfter)) {
           c.cleared = true;
           this.emit('cleared', [c.idx], `Marshals clear ${this.name(c.idx)}'s car at ${this.cornerName(c.st.s)}`);
         }
@@ -1057,6 +1121,10 @@ export class Race {
           this.events[cause].blame = level ? j : i;
         } else if (cause < 0 && near(c.lastSlideT)) cause = c.cause = this.emit('slide', [i], `${this.name(i)} slides wide at ${this.cornerName(c.st.s)}`);
         c.offEvent = this.emit('off', [i], `${this.name(i)} off at ${this.cornerName(c.st.s)}`, cause);
+        // Gravel, kerb edges, debris in the run-off (phase E2). One draw per off at speed.
+        if (c.tyre && c.status === 'run' && c.st.v > PUNCTURE.offSpeed && c.punctureRng.next() < PUNCTURE.off) {
+          this.puncture(c, `at ${this.cornerName(c.st.s)}`, 'off the road', c.offEvent);
+        }
       } else if (c.offEvent >= 0 && c.status === 'run' && Math.abs(c.d) <= this.lanes.lim) {
         const where = this.events[c.offEvent].text.replace(/^.* off at /, '');
         const pos = this.order().indexOf(i) + 1;
@@ -1318,6 +1386,11 @@ export class Race {
  * the safety car pulls in `pitIn` m before the line ("in this lap"); passing stays off until the
  * leader crosses the line (green flag).
  */
+/** How far beyond the road edge (m) a retiring car parks in the run-off (phase E2; the run-off is RUNOFF wide). */
+export const RETIRE_PARK = Math.min(4, RUNOFF - CAR_WIDTH);
+/** Speed (m/s) a retiring car keeps rolling at until it has parked. */
+export const RETIRE_CRAWL = 6;
+
 export const SAFETY_CAR = {
   pace: 0.6,
   enterAhead: 150,

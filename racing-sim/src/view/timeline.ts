@@ -19,6 +19,7 @@ const MARK: Partial<Record<RaceEvent['type'], { color: string; h: number }>> = {
   grip: { color: '#7cc8ff', h: 1 },
   crash: { color: '#ff5a5a', h: 0.8 },
   retire: { color: '#ff5a5a', h: 0.8 },
+  puncture: { color: '#ffb347', h: 0.8 },
   spin: { color: '#ffb347', h: 0.6 },
   pass: { color: '#9fd18b', h: 0.35 },
 };

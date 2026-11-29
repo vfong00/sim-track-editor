@@ -6,13 +6,18 @@ and sprint phases A–E. What landed for each is in git history (the docs at c04
 full: `git show c0417b2:racing-sim/docs/HANDOFF.md`); E's is still below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Next: phase F of the racing sprint** (A–E are done), phases A–I in `docs/PLAN.md` → Feature map → "Next: the racing
-sprint". They run in order: each one changes what the next one tunes against.
+**In progress: E2, punctures and retiring off the track (an extension of E)**; next phase F,
+the real-map remap. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
+user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
+management on F's real pit lanes, H rain, I marshalling, J the director.
 
-**Pending from the cleanup (2026-11-29):** the watch-list tools (a scan for adjudication
-moments, a per-car decision logger) lived in the old machine's scratchpad, which is gone for
-good. Rewrite them into `scripts/` when phase F first needs a watch list. Remove this note once
-done.
+**Watch-list tools** (rewritten 2026-11-29; the old ones were lost with the old machine):
+`npx tsx scripts/scan.ts [scenario ...] [--seeds 1-4] [--laps N]` runs races side by side and
+ranks moments by kind (lead changes, three abreast, pile-ups, squeezes, swap-backs, spins);
+the default is the watch set, ~36 s for 20 races. `npx tsx scripts/decisions.ts <scenario>
+<seed> <car ...> --from m:ss --to m:ss` prints a car's decisions, mode changes, events and
+position, gaps and tyres around a moment, to check one before it goes on a list.
 
 ## Sprint loop (every phase)
 
@@ -52,39 +57,67 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase F (pit stops and strategy). Read `racing-sim/docs/HANDOFF.md` (rules 1–9, sprint
-> loop, "Phase E: what landed") and phase F in the sprint section of `racing-sim/docs/PLAN.md`.
+> Racing sprint, phase F (real-map tracks). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase
+> E2: what landed", "Phase E: what landed") and phase F in the sprint section of
+> `racing-sim/docs/PLAN.md`, plus "Real-map tracks" further down the plan.
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: fixes from E you want to
-> make, the design (a pit lane per track drawn by hand, stops for tyres, stint length, undercut
-> and overcut, tyre management: drivers choosing to drive under the limit to save tyres, which
-> the user put in F), and the adjudication list.
+> Goal: the watch tracks (Monza, Yas, Laguna Seca) built from OpenStreetMap geometry instead of
+> traced images (true length and corner radii; the plan lists what the traces get wrong), with
+> each track's pit lane where OSM maps it, so phase G (pit stops, strategy and tyre management)
+> gets a real lane. Querying OSM sends the area and names to a public service: ask the user
+> first, and say exactly what will be sent.
 >
-> The adjudication list stays clean: a numbered list, one situation per line, each with scenario,
-> seed, race time, cars and corner, then the one question it answers, with the viewer's build
-> fingerprint at the top. Find the moments in the watch set first (scan in parallel), check each
-> in the race log, and leave out any whose answer changes nothing.
+> Open with one message (sprint loop step 1) and wait for the user's go: the design (how OSM
+> ways become a track: width, start line, sectors; what happens to the scenarios, fixtures and
+> baselines built on the traced tracks), how it's measured (lap times and corner speeds against
+> real ones, then `batch` against `baselines/phase-e/` per track), and the questions for the user.
+> Start the viewer (`racing-sim-dev`) when posting moments, link them as
+> `?scenario=<name>&seed=N`, and stop it once the user says go.
 >
-> From E, for the user:
-> - Tyres last about an hour of racing (the user's ruling: an hour is the longest race to
->   spectate), so in the 6–10 lap watch races they barely fade; fuel is minutes of running, at
->   most 60, and a car spec is the car with 10 minutes on board. Stops only matter in races of
->   30–60 minutes: F needs long examples (one per class) in the watch set.
-> - E against D: contacts −42% Monza, −70% Yas; F1 passes −21% Monza, −28% Yas (Yas lead
->   changes halved). Mostly the E fixes (attackers judge a car braking ahead where they'll reach
->   it; racing on when already alongside), some the tyres. Yas's lost passes are worth a look
->   in F's opening: cleaner racing, but fewer moves.
-> - Open: the MX-5 T3 queue pile-up (cars stopped behind a spun car are run into: the gap rule
->   assumes the car ahead brakes, not that a collision stops it); setting up a pass over two
->   corners (Laguna, the user's point) is on PLAN → Later.
-> - Roster styles: shown to the user at the end of E with their tyre costs; still provisional.
-> - Batch in parallel (`scripts/batch-all.sh`), 8 seeds while iterating, 16 to finish. Since
->   the speed pass (2026-11-29) the five scenarios × 16 seeds take ~80 s on the 16-core machine.
->
-> Files: `src/core/race/tyres.ts` (tyres, fuel), `src/core/race/race.ts` (`tyresStep`, re-plans),
-> `src/core/agents/racecraft.ts`. Baselines: `baselines/phase-e/` (16 seeds).
-> Done: the agreed design built, rule checks for it, `batch` against the baselines, a watch list,
-> the full suite passing, and the phase G kickoff written here.
+> Left open: the MX-5 T3 queue pile-up (phase I, yellows); Yas passes −28% from D (re-measure on
+> the real track). Done: the watch tracks on real geometry, the tests and examples moved over,
+> `batch` against the baselines, a watch list, the full suite passing, and the G kickoff here.
+
+## Phase E2: what landed (2026-11-29)
+
+A grab bag of fixes after E (the user's name for it): punctures, retiring off the track, quicker
+marshals in the run-off, more charts. Tyre management moved to G with pit stops (see PLAN). The
+five watch scenarios are unchanged against `baselines/phase-e/` (16 seeds) except one MX-5 race
+(an off-road puncture: DNFs 0.88 → 0.94); `scripts/fingerprint.ts` against E's code: 14 of 16
+races bit-identical, the two MX-5 races differ by their punctures. The 40-lap Monza race
+(`scenarios/f1-constructors-monza-long.json`, ~53 min on one set), E → E2 at 16 seeds: punctures
+2.9 a race (2.7 on worn tyres), DNFs 0.06 → 2.25 (the rest limp to the flag), passes 162 → 155,
+lap trend +1.02 → +0.74 s (the worst-worn cars retire instead of falling back), chaos 0.31 → 0.50.
+
+- **Punctures** (`PUNCTURE`, `punctureRisk` in `tyres.ts`): 2% per off at over 15 m/s (the cause
+  is the off), and from wear: none below 90% worn, `rate · w²` per second past it (~5% a lap on a
+  worn-out tyre), ×(1 + (temp − 105)/10) on a hot one. The user's rules for a punctured car: on
+  its last lap (or once the leader has the flag) it limps on to the flag at 60% grip; on its
+  second-to-last only if it would still beat a car behind to the flag (`limpBeats`: its lap time
+  on the punctured tyre against each car's plan lap time and gap; a guess, so it can be wrong);
+  earlier, it retires "with a puncture". Worn tyres alone never retire a car. Puncture draws use
+  their own stream per car (`punctureRng`), so a race without a puncture is the race it was.
+  Event `puncture`; batch metrics `punctures`, `wornPunctures`.
+- **Retiring** (`RETIRE_PARK`, `RETIRE_CRAWL` in `race.ts`): a retiring car drives off the nearer
+  side into the run-off, 4 m past the edge, crawling at 6 m/s until it's there (stopping short
+  left slow retirements on the road). So `safetyCar: "auto"` only reacts to a crash on the road.
+  Marshals clear a car at rest clear of the road after 20 s (`INCIDENTS.clearAfterOff`), one on
+  the road after 40 s. `Race.crash(i)` is a hook for the checks, like `spin(i)`.
+- **Viewer**: punctures in the feed and on the timeline; a Charts tab in the result panel (lap
+  times, gap to the leader, position, lap by lap; `src/view/charts.ts`);
+  `?scenario=<example>&seed=N` opens an example at a seed.
+- **Tools**: `scripts/scan.ts` (kinds now include `puncture`), `scripts/decisions.ts`.
+- **Checks**: `tests/punctures.test.ts` (from the log over 6 short races on tyres worn 20× faster:
+  wear punctures only past 90% worn, off-road ones caused by an off, retire unless on the last
+  lap (or the one before, limping), finish when limping, retired cars at rest clear of the road;
+  none without tyres); `tests/safety-car.test.ts` ('auto' from a crash on the road; a retirement
+  brings none out; a car boxed in by run-off wrecks waits for the marshals and finishes);
+  `tests/view-charts.test.ts`.
+- **Open**: worn-tyre punctures take 2–3 cars out of a 40-lap race with no tyre management to
+  avoid them, and drivers going all out late on grip left is G's. The stuck-car retirement
+  (`stuckAfter`) has no check of its own now (its staged test is the boxed-in car above, which
+  the faster run-off clearing frees first). The long example adds ~40 s to one examples test
+  file.
 
 ## Phase E: what landed (2026-11-28)
 
