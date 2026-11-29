@@ -78,8 +78,8 @@ rather than copying them.
 >   assumes the car ahead brakes, not that a collision stops it); setting up a pass over two
 >   corners (Laguna, the user's point) is on PLAN → Later.
 > - Roster styles: shown to the user at the end of E with their tyre costs; still provisional.
-> - Batch in parallel (`scripts/batch-all.sh`), 8 seeds while iterating, 16 to finish. With
->   tyres a race takes ~1.5–2× as long to run (re-planning as tyres and fuel change).
+> - Batch in parallel (`scripts/batch-all.sh`), 8 seeds while iterating, 16 to finish. Since
+>   the speed pass (2026-11-29) the five scenarios × 16 seeds take ~80 s on the 16-core machine.
 >
 > Files: `src/core/race/tyres.ts` (tyres, fuel), `src/core/race/race.ts` (`tyresStep`, re-plans),
 > `src/core/agents/racecraft.ts`. Baselines: `baselines/phase-e/` (16 seeds).
@@ -275,6 +275,14 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `runBatch` / `summarize` work in Node and the browser. Use it to tune instead of single races.
   A generated field draws its drivers per seed, so per-driver figures cover only the races each
   driver was in (`DriverSummary.races`); baselines hold per-race numbers and pair by seed.
+- **Speed** (speed pass, 2026-11-29; numbers in its commit). `npm run sim` runs an esbuild
+  bundle of the CLI (not tsx), and `batch` spreads seeds over worker threads (`--jobs N`, default
+  one per core but one; `src/cli/parallel.ts`). Lane plans solve each lane on first use. Solved
+  racing lines are kept on disk between processes (`src/cli/line-store.ts`, plugged into core by
+  `useLineStore`; `RACING_SIM_LINE_STORE=off` turns it off). Multi-seed test checks go in files
+  of their own (`examples-1..4`, `incident-rates-*`): vitest runs files side by side, not the
+  tests in a file. For a change meant to be speed only, record `npx tsx scripts/fingerprint.ts
+  --save <file>` before and `--check <file>` after: every race must hash the same.
 
 ## Determinism (Node and the browser run the same race)
 
