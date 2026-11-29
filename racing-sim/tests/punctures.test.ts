@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAR_WIDTH, FRAME_STRIDE, loadScenario, PUNCTURE, Race, type Scenario, STATUS, TYRE_LOG_EVERY } from '../src/core';
+import { RUBBER_LIFE, sparksAt } from '../src/view/effects';
 
 /**
  * Phase E2 rules (the user's, 2026-11-29), read from the race log over several seeds: punctures
@@ -80,5 +81,25 @@ describe('phase E2: punctures', () => {
   it('no punctures without tyres (qualifying runs, phase D cars)', () => {
     const r = new Race({ ...loadScenario(scenario(1)).options, tyres: false }).run();
     expect(r.events.filter((e) => e.type === 'puncture')).toEqual([]);
+  });
+
+  it('the viewer shows it: rubber thrown at the moment, then rim sparks while the car still rolls', () => {
+    const { r, e } = all[0];
+    const mine = (t: number) => sparksAt(r, t).filter((s) => !r.events.some((x) => x.type === 'contact' && Math.abs(x.t - t) < 1));
+    expect(sparksAt(r, e.t - 0.05).some((s) => s.rubber)).toBe(false);
+    expect(mine(e.t + 0.2).some((s) => s.rubber)).toBe(true);
+    expect(mine(e.t + 0.2).some((s) => !s.rubber)).toBe(true);
+    expect(sparksAt(r, e.t + RUBBER_LIFE + 0.05).some((s) => s.rubber)).toBe(false);
+    // A car that retired with its puncture goes quiet once parked (limpers keep sparking past the flag).
+    const ret = all.find(({ r, e }) => r.events.some((x) => x.type === 'retire' && x.cause === r.events.indexOf(e)));
+    expect(ret).toBeDefined();
+    const i = ret!.e.cars[0], fr = ret!.r.frames;
+    const k = fr.findIndex((f, n) => n * ret!.r.dt > ret!.e.t && f[i * FRAME_STRIDE + 4] >= STATUS.out);
+    expect(k).toBeGreaterThan(0);
+    const near = (s: { p: { x: number; y: number } }) => {
+      const o = i * FRAME_STRIDE, c = ret!.r.track.toXY(fr[k][o], fr[k][o + 1]);
+      return Math.hypot(s.p.x - c.x, s.p.y - c.y) < 6;
+    };
+    expect(sparksAt(ret!.r, k * ret!.r.dt + 1).filter(near)).toEqual([]);
   });
 });

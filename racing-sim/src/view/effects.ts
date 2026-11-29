@@ -13,6 +13,11 @@ export const PUFF_STEP = 0.05;
 export const PUFF_LIFE = 1.6;
 /** How long sparks fly after a contact (s). */
 export const SPARK_LIFE = 0.4;
+/** A puncture: rubber thrown off the tyre for a moment, then sparks from the rim while the car rolls. */
+export const RUBBER_LIFE = 0.7;
+export const RIM_SPARK_LIFE = 0.4;
+/** Speed (m/s) from which a flat tyre's rim throws sparks. */
+export const RIM_SPARK_FROM = 4;
 /** Braking (m/s²) from which brake lights show, and at which they are brightest. */
 export const BRAKE_FROM = 3;
 export const BRAKE_FULL = 14;
@@ -23,6 +28,7 @@ const MOMENTS: Partial<Record<RaceEvent['type'], { dur: number; marks: boolean }
   slide: { dur: 0.5, marks: false },
   spin: { dur: 2.5, marks: true },
   crash: { dur: 2.0, marks: true },
+  puncture: { dur: 0.6, marks: false },
 };
 
 /** A car's state at a time, interpolated from the frames. */
@@ -108,13 +114,61 @@ export function puffsAt(r: Race, t: number): Puff[] {
 
 export interface Spark {
   p: Vec;
-  /** Age 0–1 over SPARK_LIFE. */
+  /** Age 0–1 over its life. */
   age: number;
+  /** A piece of tyre rubber (dark) rather than a spark. */
+  rubber?: boolean;
 }
 
-/** Sparks from contacts in the last SPARK_LIFE s, thrown out from where the cars touched. */
+/** When each car's tyre went flat (from the event log; cached per race and event count). */
+const flatCache = new WeakMap<Race, { n: number; t: number[] }>();
+function flatSince(r: Race): number[] {
+  let c = flatCache.get(r);
+  if (c && c.n === r.events.length) return c.t;
+  c = { n: r.events.length, t: r.cars.map(() => Infinity) };
+  for (const e of r.events) if (e.type === 'puncture') c.t[e.cars[0]] = Math.min(c.t[e.cars[0]], e.t);
+  flatCache.set(r, c);
+  return c.t;
+}
+
+/**
+ * A puncture's rubber (a burst of dark pieces at the moment it goes) and the rim's sparks after
+ * it: emitted on the time grid wherever the car was, so they stay on the road behind it.
+ */
+function punctureSparks(r: Race, t: number, out: Spark[]): void {
+  const flat = flatSince(r);
+  for (let i = 0; i < flat.length; i++) {
+    const t0 = flat[i];
+    if (t0 > t) continue;
+    if (t - t0 <= RUBBER_LIFE) {
+      const st = stateAt(r, i, t0);
+      if (st) {
+        const c = r.track.toXY(st.s, st.d), age = (t - t0) / RUBBER_LIFE, dt = t - t0;
+        for (let j = 0; j < 10; j++) {
+          const ang = rand(i, j, 6) * 2 * Math.PI, sp = 2 + rand(i, j, 7) * 6;
+          out.push({ p: { x: c.x + Math.cos(ang) * sp * dt, y: c.y + Math.sin(ang) * sp * dt }, age, rubber: true });
+        }
+      }
+    }
+    const k1 = Math.floor(t / PUFF_STEP), k0 = Math.max(Math.ceil(t0 / PUFF_STEP), Math.ceil((t - RIM_SPARK_LIFE) / PUFF_STEP));
+    for (let k = k0; k <= k1; k++) {
+      const te = k * PUFF_STEP;
+      const st = stateAt(r, i, te);
+      if (!st || st.v < RIM_SPARK_FROM || st.status === STATUS.stopped || st.status >= STATUS.out) continue; // rolling on, or retiring to the run-off
+      const age = (t - te) / RIM_SPARK_LIFE;
+      // From the back of the car, flicked out a little to either side and behind.
+      for (let j = 0; j < 5; j++) {
+        const p = r.track.toXY(st.s - 1.6 - age * (1 + 2 * rand(i, k, 8 + j)), st.d + (rand(i, k, 16 + j) - 0.5) * (0.8 + 2 * age));
+        out.push({ p, age });
+      }
+    }
+  }
+}
+
+/** Sparks from contacts in the last SPARK_LIFE s, thrown out from where the cars touched, and from punctures. */
 export function sparksAt(r: Race, t: number): Spark[] {
   const out: Spark[] = [];
+  punctureSparks(r, t, out);
   for (let n = r.events.length - 1; n >= 0; n--) {
     const e = r.events[n];
     if (e.t > t) continue; // logged ahead of the viewer clock
@@ -199,8 +253,8 @@ export function drawParticles(ctx: CanvasRenderingContext2D, v: View, puffs: Puf
     ctx.fill();
   }
   for (const s of sparks) {
-    ctx.fillStyle = `rgba(255, ${200 - 120 * s.age}, 60, ${1 - s.age})`;
-    const r = Math.max(1, 0.18 * v.scale);
+    ctx.fillStyle = s.rubber ? `rgba(24, 24, 26, ${1 - s.age * s.age})` : `rgba(255, ${200 - 120 * s.age}, 60, ${1 - s.age})`;
+    const r = Math.max(1, (s.rubber ? 0.3 : 0.18) * v.scale);
     ctx.fillRect(X(s.p.x) - r, Y(s.p.y) - r, 2 * r, 2 * r);
   }
 }

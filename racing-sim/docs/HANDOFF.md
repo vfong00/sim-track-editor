@@ -103,7 +103,9 @@ lap trend +1.02 → +0.74 s (the worst-worn cars retire instead of falling back)
   left slow retirements on the road). So `safetyCar: "auto"` only reacts to a crash on the road.
   Marshals clear a car at rest clear of the road after 20 s (`INCIDENTS.clearAfterOff`), one on
   the road after 40 s. `Race.crash(i)` is a hook for the checks, like `spin(i)`.
-- **Viewer**: punctures in the feed and on the timeline; a Charts tab in the result panel (lap
+- **Viewer**: punctures in the feed and on the timeline, and drawn (`src/view/effects.ts`: a
+  burst of tyre rubber and smoke when it goes, then rim sparks behind the car while it still
+  rolls, limping or crawling off; the user asked for it after watching); a Charts tab in the result panel (lap
   times, gap to the leader, position, lap by lap; `src/view/charts.ts`);
   `?scenario=<example>&seed=N` opens an example at a seed.
 - **Tools**: `scripts/scan.ts` (kinds now include `puncture`), `scripts/decisions.ts`.
