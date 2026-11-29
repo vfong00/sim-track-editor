@@ -9,10 +9,10 @@ full: `git show c0417b2:racing-sim/docs/HANDOFF.md`); E's is still below.
 **Next: phase F of the racing sprint** (A–E are done), phases A–I in `docs/PLAN.md` → Feature map → "Next: the racing
 sprint". They run in order: each one changes what the next one tunes against.
 
-**Pending from the cleanup (2026-11-29):** the scratchpad watch-list tools (a scan for
-adjudication moments, a per-car decision logger) were meant to move into `scripts/`, but they
-are not in the repo or on the new computer: copy them over from the old machine's scratchpad,
-or rewrite them in phase F. Remove this note once done.
+**Pending from the cleanup (2026-11-29):** the watch-list tools (a scan for adjudication
+moments, a per-car decision logger) lived in the old machine's scratchpad, which is gone for
+good. Rewrite them into `scripts/` when phase F first needs a watch list. Remove this note once
+done.
 
 ## Sprint loop (every phase)
 
