@@ -1,6 +1,7 @@
 import { CarModel, type CarSpec, type DriverStyle, type Effects, type PhysicsParams } from '../physics/model';
 import { solveSpeedProfile, type SpeedProfile } from '../physics/profile';
 import { fastLine, type LineBounds } from '../track/fastline';
+import { storedOffsets } from '../track/linecache';
 import { pathFromOffsets, racingLine, type TrackPath } from '../track/line';
 import { Surface } from '../track/surface';
 import type { Track } from '../track/track';
@@ -117,6 +118,15 @@ export class LaneSet {
     return t === 0 ? va : va * (1 - t) + interpNode(arrs[b], u) * t;
   }
 
+  /** `sample` over lanes fetched on demand (`get(k)` gives lane k's node array). */
+  sampleWith(get: (k: number) => Float64Array, s: number, delta: number): number {
+    const u = s / this.track.ds;
+    const l = this.laneOf(delta);
+    const a = Math.floor(l), b = Math.min(a + 1, this.offsets.length - 1), t = l - a;
+    const va = interpNode(get(a), u);
+    return t === 0 ? va : va * (1 - t) + interpNode(get(b), u) * t;
+  }
+
   /** Per-lane curvature arrays. */
   readonly kappas: Float64Array[] = [];
 
@@ -154,7 +164,8 @@ export function surfaceFor(track: Track): Surface {
 const geoCache = new WeakMap<Track, TrackPath>();
 export function geometricLine(track: Track): TrackPath {
   let l = geoCache.get(track);
-  if (!l) geoCache.set(track, (l = racingLine(track)));
+  // Stored (linecache): pathFromOffsets of the stored offsets is exactly what racingLine returns.
+  if (!l) geoCache.set(track, (l = pathFromOffsets(track, storedOffsets('geo', track, null, () => racingLine(track).d))));
   return l;
 }
 
@@ -202,7 +213,8 @@ export function fastLanes(track: Track, spec: CarSpec, physics: Partial<PhysicsP
   if (!ls) {
     const phys = { ...(physics.gripLevel !== undefined ? { gripLevel: physics.gripLevel } : {}), ...(physics.drag !== undefined ? { drag: physics.drag } : {}) };
     const model = new CarModel(spec, phys);
-    byKey.set(key, (ls = new LaneSet(track, fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: surfaceFor(track) }))));
+    const d = storedOffsets('fast', track, key, () => fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: surfaceFor(track) }).d);
+    byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, d))));
   }
   return ls;
 }
@@ -217,50 +229,82 @@ export const brakeUseFor = (style: DriverStyle | undefined) => (style ? BRAKE_US
  */
 export const BRAKE_USE = 0.94;
 
-/** Speed plans for one car (or car + driver) on every lane. */
+const invSqOf = (v: Float64Array) => v.map((x) => 1 / Math.max(x * x, 1e-6));
+
+/**
+ * Speed plans for one car (or car + driver) on every lane. Each lane's profiles are solved the
+ * first time something samples that lane: a car re-plans for its tyres and fuel several times a
+ * race and touches only a few lanes between re-plans, so solving all of them up front was about a
+ * third of a race's run time. A lane's numbers don't depend on when it is solved.
+ */
 export class LanePlans {
-  readonly profiles: SpeedProfile[];
-  private readonly speeds: Float64Array[];
-  /** Braking envelopes (no forward pass): the speed a driver may carry at each point. */
-  readonly envelopes: Float64Array[];
+  private readonly prof: (SpeedProfile | undefined)[];
+  private readonly env: (Float64Array | undefined)[];
+  private readonly inv: (Float64Array | undefined)[];
+  private readonly towInv: (Float64Array | undefined)[];
+  private readonly dirtyInv: (Float64Array | undefined)[];
+  private readonly speedAt = (k: number) => this.profile(k).v;
+  private readonly invAt = (k: number) => (this.inv[k] ??= invSqOf(this.envelope0(k)));
+  private readonly towAt = (k: number) => (this.tow ? (this.towInv[k] ??= invSqOf(this.solveEnvelope(k, this.tow))) : this.invAt(k));
+  private readonly dirtyAt = (k: number) => (this.dirty ? (this.dirtyInv[k] ??= invSqOf(this.solveEnvelope(k, this.dirty))) : this.invAt(k));
   /**
    * `tow` / `dirty`: effects in the fullest slipstream (less drag to help braking) and the
    * thickest dirty air (less grip). Drivers blend toward each envelope by how deep in it they
    * are, so they brake for the car they're actually driving, not the clean-air one.
    */
-  constructor(readonly lanes: LaneSet, readonly model: CarModel, effects?: Effects, tow?: Effects, dirty?: Effects, readonly brakeUse = BRAKE_USE) {
-    // The lap the driver really drives: braking with the share it plans with (its style), as it does.
-    this.profiles = lanes.paths.map((p, k) => solveSpeedProfile(p, model, { effects, brakeUse, grip: lanes.grips[k] }));
-    this.envelopes = lanes.paths.map((p, k) => solveSpeedProfile(p, model, { effects, forward: false, brakeUse, grip: lanes.grips[k] }).v);
-    this.speeds = this.profiles.map((p) => p.v);
-    const inv = (v: Float64Array) => v.map((x) => 1 / Math.max(x * x, 1e-6));
-    const env = (fx?: Effects) => (fx ? lanes.paths.map((p, k) => inv(solveSpeedProfile(p, model, { effects: fx, forward: false, brakeUse, grip: lanes.grips[k] }).v)) : this.invSq);
-    this.invSq = this.envelopes.map(inv);
-    this.towInvSq = env(tow);
-    this.dirtyInvSq = env(dirty);
+  constructor(readonly lanes: LaneSet, readonly model: CarModel, private readonly effects?: Effects, private readonly tow?: Effects, private readonly dirty?: Effects, readonly brakeUse = BRAKE_USE) {
+    const n = lanes.paths.length;
+    this.prof = new Array(n);
+    this.env = new Array(n);
+    this.inv = new Array(n);
+    this.towInv = new Array(n);
+    this.dirtyInv = new Array(n);
   }
-  private readonly towInvSq: Float64Array[];
-  private readonly dirtyInvSq: Float64Array[];
+  private solveEnvelope(k: number, effects: Effects | undefined): Float64Array {
+    return solveSpeedProfile(this.lanes.paths[k], this.model, { effects, forward: false, brakeUse: this.brakeUse, grip: this.lanes.grips[k] }).v;
+  }
+  private envelope0(k: number): Float64Array {
+    return (this.env[k] ??= this.solveEnvelope(k, this.effects));
+  }
+  /** Lane k's speed profile: the lap the driver really drives, braking with the share it plans with (its style). */
+  profile(k: number): SpeedProfile {
+    return (this.prof[k] ??= solveSpeedProfile(this.lanes.paths[k], this.model, { effects: this.effects, brakeUse: this.brakeUse, grip: this.lanes.grips[k] }));
+  }
+  /** Every lane's profile (solves them all). */
+  get profiles(): SpeedProfile[] {
+    return this.lanes.paths.map((_, k) => this.profile(k));
+  }
+  /** Braking envelopes (no forward pass): the speed a driver may carry at each point (solves every lane). */
+  get envelopes(): Float64Array[] {
+    return this.lanes.paths.map((_, k) => this.envelope0(k));
+  }
   /**
    * Braking-envelope speed at (s, δ). Between lanes it interpolates 1/v², not v: in a corner
    * v² = grip / curvature and curvature is interpolated linearly, so a linear blend of speeds
    * would ask for more grip than there is whenever a car sits between two lanes.
    */
   envelope(s: number, delta: number, tow = 0, dirty = 0): number {
-    const clean = this.lanes.sample(this.invSq, s, delta);
+    // `lanes.sampleWith` for each layer, with the lane and weights worked out once (hot: racecraft
+    // asks for several envelopes per car per tick).
+    const L = this.lanes, u = s / L.track.ds, l = L.laneOf(delta);
+    const a = Math.floor(l), b = Math.min(a + 1, L.offsets.length - 1), t = l - a;
+    const at = (get: (k: number) => Float64Array) => {
+      const va = interpNode(get(a), u);
+      return t === 0 ? va : va * (1 - t) + interpNode(get(b), u) * t;
+    };
+    const clean = at(this.invAt);
     let q = clean;
     // 1/v² blends linearly (see above); each effect adds its own shift from clean air.
-    if (tow > 0) q += Math.min(1, tow) * (this.lanes.sample(this.towInvSq, s, delta) - clean);
-    if (dirty > 0) q += Math.min(1, dirty) * (this.lanes.sample(this.dirtyInvSq, s, delta) - clean);
+    if (tow > 0) q += Math.min(1, tow) * (at(this.towAt) - clean);
+    if (dirty > 0) q += Math.min(1, dirty) * (at(this.dirtyAt) - clean);
     return 1 / Math.sqrt(q);
   }
-  private readonly invSq: Float64Array[];
   /** Planned speed at (s, δ). */
   speed(s: number, delta: number): number {
-    return this.lanes.sample(this.speeds, s, delta);
+    return this.lanes.sampleWith(this.speedAt, s, delta);
   }
   get lapTime(): number {
-    return this.profiles[this.lanes.zero].lapTime;
+    return this.profile(this.lanes.zero).lapTime;
   }
 }
 

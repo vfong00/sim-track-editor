@@ -16,6 +16,7 @@ export default defineConfig({
   define: { __VERSION__: JSON.stringify(version()) },
   test: {
     include: ['tests/**/*.test.ts'],
+    setupFiles: ['tests/setup.ts'],
     reporters: ['dot'],
   },
 });

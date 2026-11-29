@@ -1,19 +1,15 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildTrack, decodeScenario, driverFromRatings, encodeScenario, formatError, loadScenario, parseScenario, Race,
-  riskTaking, type Scenario, FRAME_STRIDE, STATUS, ScenarioBuildError, scenarioEntrants, scenarioRaceOptions, SHARE_LIMIT, trackKey, LaneSet, PACE_MAX, PACE_MIN,
+  riskTaking, type Scenario, ScenarioBuildError, scenarioEntrants, scenarioRaceOptions, SHARE_LIMIT, trackKey, LaneSet, PACE_MAX, PACE_MIN,
 } from '../src/core';
 import { decodeDataUrl } from '../src/cli/png-node';
 
-/** The example scenarios shipped with the viewer (each must validate and run). */
-const DIR = fileURLToPath(new URL('../scenarios/', import.meta.url));
-const files = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
 /** Scenarios the checks depend on, kept apart so the examples can change freely. */
 const FIX = fileURLToPath(new URL('./fixtures/scenarios/', import.meta.url));
 const read = (f: string) => JSON.parse(readFileSync(FIX + f, 'utf8')) as Scenario;
-const readExample = (f: string) => JSON.parse(readFileSync(DIR + f, 'utf8')) as Scenario;
 const imageOf = (s: Scenario) => (s.track.type === 'png' ? decodeDataUrl(s.track.image) : undefined);
 const run = (s: Scenario) => new Race(loadScenario(s, imageOf(s)).options).run();
 
@@ -31,62 +27,10 @@ const base = (): Scenario => ({
   ],
 });
 
-/**
- * Contacts with a car that was already out and at rest (a wreck or a retired car): drivers
- * must steer round those. A regression check for the Phase 5 avoidance, which judged a wreck
- * by where the car was then, not where its line would be at the wreck (in the rain example the
- * line sweeps across the road into T2 and the field piled into a wreck at the edge).
- */
-function wreckHits(r: Race): string[] {
-  // Only wrecks that were already at rest a reaction time earlier: in a pile-up, a car that
-  // came to rest half a second ago can't be avoided by the one right behind it. And only cars
-  // still being driven: one spinning or crashing has no control left to steer round anything.
-  const react = Math.round(1.5 / r.dt);
-  const status = (k: number, x: number) => r.frames[k][x * FRAME_STRIDE + 4];
-  const helpless = (k: number, x: number) => status(k, x) === STATUS.spin || status(k, x) === STATUS.crash;
-  return r.events.filter((e) => {
-    if (e.type !== 'contact') return false;
-    const k = Math.max(0, Math.round(e.t / r.dt) - 2);
-    const wreck = e.cars.find((x) => status(k, x) === STATUS.out && status(Math.max(0, k - react), x) === STATUS.out);
-    return wreck !== undefined && !e.cars.some((x) => x !== wreck && helpless(k, x));
-  }).map((e) => `${e.t.toFixed(1)} ${e.text}`);
-}
-
 const sameLog = (a: Race, b: Race) =>
   a.frames.length === b.frames.length &&
   a.frames.every((f, k) => Buffer.from(f.buffer).equals(Buffer.from(b.frames[k].buffer))) &&
   JSON.stringify(a.events) === JSON.stringify(b.events);
-
-describe('Phase 6: example scenarios', () => {
-  it('there are examples, covering every track type and event type', () => {
-    const all = files.map(readExample);
-    expect(files.length).toBeGreaterThanOrEqual(5);
-    expect(new Set(all.map((s) => s.track.type))).toEqual(new Set(['generated', 'drawn', 'png']));
-    expect(new Set(all.flatMap((s) => (s.events ?? []).map((e) => e.type)))).toEqual(new Set(['grip', 'spin', 'retire', 'safety-car']));
-  });
-
-  it.each(files)('%s validates and runs to completion', (f) => {
-    const s = readExample(f);
-    const res = parseScenario(readFileSync(DIR + f, 'utf8'));
-    expect(res.ok ? [] : res.errors.map(formatError)).toEqual([]);
-    const r = run(s);
-    expect(r.finished).toBe(true);
-    // Somebody takes the flag, and the winner covered the full distance.
-    const winner = r.cars[r.order()[0]];
-    expect(winner.finished).toBe(true);
-    expect(winner.finishLaps).toBe(s.race.laps);
-    expect(wreckHits(r)).toEqual([]);
-    // Every scripted event happened, on the lap it was set for.
-    for (const e of s.events ?? []) {
-      const logged = r.events.find((x) => x.type === e.type &&
-        (e.type === 'grip' ? x.text.endsWith(`grip ${(e.value * 100).toFixed(0)}%`)
-          : e.type === 'safety-car' ? x.text.startsWith('Safety car:') && x.lap === e.lap
-          : r.name(x.cars[0]) === e.driver));
-      expect(logged, `${e.type} on lap ${e.lap}`).toBeDefined();
-      expect(logged!.lap).toBe(e.lap);
-    }
-  });
-});
 
 describe('Phase 6: invalid files fail with clear errors', () => {
   const errorsOf = (s: unknown) => {

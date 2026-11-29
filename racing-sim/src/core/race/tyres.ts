@@ -142,7 +142,7 @@ export const engineWork = (drive: number, v: number) => (drive > 0 ? drive * v /
  */
 export function tyreCalibration(plans: LanePlans): TyreCalibration {
   const lanes = plans.lanes, model: CarModel = plans.model;
-  const k0 = lanes.zero, path = lanes.paths[k0], prof = plans.profiles[k0];
+  const k0 = lanes.zero, path = lanes.paths[k0], prof = plans.profile(k0);
   const n = path.n, v = prof.v;
   let work = 0, engine = 0, cool = 0, time = 0;
   for (let i = 0; i < n; i++) {

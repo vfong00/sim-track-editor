@@ -23,6 +23,7 @@ export * from './race/baseline';
 export * from './agents/driver';
 export * from './agents/controller';
 export * from './track/corners';
+export * from './track/linecache';
 export * from './agents/racecraft';
 export * from './scenario/schema';
 export * from './scenario/build';

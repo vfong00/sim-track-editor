@@ -732,7 +732,7 @@ function frame(now: number) {
       }
       // Before the first crossing the car is on the grid behind the line: skip those points.
       const lap = from ? actual : actual.filter((p) => p.s < s.track.length / 2);
-      drawSpeedTrace(tctx, traceCanvas.width, traceCanvas.height, at.plans(followIdx).profiles[s.lanes.zero].v, s.track.length, lap, fp.sPos, c.entrant.color, showInputs);
+      drawSpeedTrace(tctx, traceCanvas.width, traceCanvas.height, at.plans(followIdx).profile(s.lanes.zero).v, s.track.length, lap, fp.sPos, c.entrant.color, showInputs);
     }
     drawTimeline(tlctx, tlCanvas.width, tlCanvas.height, r, s.clock, s.watched, devicePixelRatio || 1, shownTo(s));
   }

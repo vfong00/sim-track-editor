@@ -311,7 +311,7 @@ const brakingCache = new WeakMap<LanePlans, Int32Array>();
 export function brakingCorners(plans: LanePlans, corners: Corner[], lanes: LaneSet): Int32Array {
   let t = brakingCache.get(plans);
   if (t) return t;
-  const v = plans.profiles[lanes.zero].v, n = v.length, back = Math.round(BRAKE_LOOK / lanes.track.ds);
+  const v = plans.profile(lanes.zero).v, n = v.length, back = Math.round(BRAKE_LOOK / lanes.track.ds);
   const brakes = corners.map((c) => {
     let top = 0;
     for (let k = 0; k <= back; k++) top = Math.max(top, v[(c.apex - k + n) % n]);

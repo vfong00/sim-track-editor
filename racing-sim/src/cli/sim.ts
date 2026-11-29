@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { type Baseline, type BaselineComparison, type BatchSummary, buildTrack, compareBaseline, hashText, makeBaseline, type RunResult, CarModel, generateTrack, LanePlans, LaneSet, loadScenario, makeField, makeRng, parseScenario, Race, runBatch, ScenarioBuildError, scenarioLanes, scenarioRaceOptions, seedRange, simulateLap, type Spread, STANDARD_CAR } from '../core';
 import { decodeGrayPngBytes } from './png-node';
+import { installLineStore } from './line-store';
+import { defaultJobs, runBatchParallel, workerMain } from './parallel';
 
 const HELP = `Racing sim CLI
 
@@ -12,7 +14,7 @@ Usage:
   npm run sim -- lap [--seed N]
   npm run sim -- race [--seed N] [--race N] [--cars N] [--laps N]
   npm run sim -- scenario <file.json> [--seed N]
-  npm run sim -- batch <file.json> [--runs N] [--from S] [--json] [--save | --save-to FILE] [--baseline FILE]
+  npm run sim -- batch <file.json> [--runs N] [--from S] [--jobs N] [--json] [--save | --save-to FILE] [--baseline FILE]
 
 Commands:
   track   Generate a random track and print its stats (length, min corner radius, clearance).
@@ -25,6 +27,8 @@ Commands:
           --save writes the batch as the scenario's baseline (baselines/<name>.json, or
           --baseline FILE). Later batches print the change against it, race by race for
           the seeds both ran; * marks a change bigger than twice its standard error.
+          --jobs N runs the races on N worker threads (default: one per core but one);
+          the results are the same as --jobs 1, one after another.
 `;
 
 /** Where a scenario's baseline lives unless --baseline says otherwise. */
@@ -38,8 +42,12 @@ function flag(args: string[], name: string, fallback: number): number {
   return i >= 0 ? Number(args[i + 1]) : fallback;
 }
 
+installLineStore(import.meta.url);
+
 const args = process.argv.slice(2);
-if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
+if (workerMain()) {
+  // A batch worker thread (runBatchParallel): it has run its seeds.
+} else if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
   console.log(HELP);
 } else if (args[0] === 'track') {
   const t = generateTrack({ seed: flag(args, 'seed', 1), width: flag(args, 'width', 14), complexity: flag(args, 'complexity', 0.6) });
@@ -58,18 +66,24 @@ if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
   try { text = readFileSync(args[1], 'utf8'); data = JSON.parse(text); } catch (e) { console.error(`${args[1]}: ${(e as Error).message}`); process.exit(1); }
   const res = parseScenario(data);
   if (!res.ok) { console.error(`${args[1]} is not a valid scenario:\n${new ScenarioBuildError(res.errors).message.replace(/^/gm, '  ')}`); process.exit(1); }
-  const png = data.track?.type === 'png' && data.track.image?.startsWith('data:image/png;base64,')
-    ? decodeGrayPngBytes(Buffer.from(data.track.image.slice(22), 'base64')) : undefined;
+  const image = data.track?.type === 'png' ? data.track.image : undefined;
   const s = res.scenario;
-  const track = buildTrack(s.track, png);
-  const lanes = scenarioLanes(s, track);
   const runs = flag(args, 'runs', 20);
+  const jobs = flag(args, 'jobs', defaultJobs(runs));
+  const seeds = seedRange(runs, flag(args, 'from', 1));
   const json = args.includes('--json');
-  const results: RunResult[] = [];
-  const sum = runBatch((seed) => scenarioRaceOptions({ ...s, seed }, track, lanes), seedRange(runs, flag(args, 'from', 1)), (k, r) => {
-    results.push(r);
-    if (!json && process.stderr.isTTY) process.stderr.write(`\r${k}/${runs} races`);
-  });
+  const progress = (k: number) => { if (!json && process.stderr.isTTY) process.stderr.write(`\r${k}/${runs} races`); };
+  let sum: BatchSummary;
+  let results: RunResult[];
+  if (jobs > 1) {
+    ({ sum, results } = await runBatchParallel(import.meta.url, s, image, seeds, jobs, progress));
+  } else {
+    const png = image?.startsWith('data:image/png;base64,') ? decodeGrayPngBytes(Buffer.from(image.slice(22), 'base64')) : undefined;
+    const track = buildTrack(s.track, png);
+    const lanes = scenarioLanes(s, track);
+    results = [];
+    sum = runBatch((seed) => scenarioRaceOptions({ ...s, seed }, track, lanes), seeds, (k, r) => { results.push(r); progress(k); });
+  }
   if (!json && process.stderr.isTTY) process.stderr.write('\r');
   const bpath = baselinePath(args, args[1]);
   const hash = hashText(text);
