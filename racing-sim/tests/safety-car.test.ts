@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AVERAGE_DRIVER, CAR_LENGTH, dWall, identicalField, INCIDENTS, loadScenario, Race, type Scenario, STATUS } from '../src/core';
 import { lanes7, track7 } from './racing-helpers';
 
-const BASE = JSON.parse(readFileSync(new URL('./fixtures/scenarios/safety-car.json', import.meta.url).pathname, 'utf8')) as Scenario;
+const BASE = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/safety-car.json', import.meta.url)), 'utf8')) as Scenario;
 
 /** Moves already under way when the safety car comes out may still complete (s). */
 const GRACE = 5;

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cornerRoom, evenness, loadScenario, Race, type Scenario, varietyOf } from '../src/core';
 import { decisionText, RaceAt } from '../src/view/at';
 
 /** Phase B: racecraft decisions are logged, varied, and shown. */
-const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
 
 describe('racecraft decisions (phase B)', () => {
   const race = new Race(loadScenario({ ...scn, seed: 1 }).options).run();

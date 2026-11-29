@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   BRAKE_USE, buildTrack, CAR_PRESETS, CarModel, type CarPreset, type CarSpec, dHard, type DriverStyle, EDGE_KEEP, evenBounds, fastLanes, KERB_REACH, lanePlansFor, LaneSet,
@@ -71,7 +72,7 @@ describe('phase D: the fastest line', () => {
 
 /** [slow] Each class's line on a real track, and the style fit. */
 describe('phase D: styles fit the car [slow]', () => {
-  const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/png-yas.json', import.meta.url).pathname, 'utf8')) as Scenario;
+  const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/png-yas.json', import.meta.url)), 'utf8')) as Scenario;
   const yas = buildTrack(scn.track, scn.track.type === 'png' ? decodeDataUrl(scn.track.image) : undefined);
   const lap = (lanes: LaneSet, spec: CarSpec, st: DriverStyle) => lanePlansFor(lanes, spec, 1, {}, st).plans.lapTime;
 

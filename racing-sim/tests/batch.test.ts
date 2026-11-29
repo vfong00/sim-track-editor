@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BASELINE_METRICS, buildTrack, compareBaseline, hashText, LaneSet, makeBaseline, overallAbility, parseScenario, randomShuffle, rosterDriver, runBatch, runOne, scenarioRaceOptions, seedRange, spread, summarize, type Scenario } from '../src/core';
 
@@ -62,7 +63,7 @@ describe('Phase 7: batch runs', () => {
 });
 
 describe('batch baselines', () => {
-  const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+  const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
   const track = buildTrack(scn.track);
   const lanes = new LaneSet(track);
   const runs = (seeds: number[], s = scn) => seeds.map((seed) => runOne(scenarioRaceOptions({ ...s, seed }, track, lanes)));

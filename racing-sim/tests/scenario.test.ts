@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildTrack, decodeScenario, driverFromRatings, encodeScenario, formatError, loadScenario, parseScenario, Race,
@@ -7,10 +8,10 @@ import {
 import { decodeDataUrl } from '../src/cli/png-node';
 
 /** The example scenarios shipped with the viewer (each must validate and run). */
-const DIR = new URL('../scenarios/', import.meta.url).pathname;
+const DIR = fileURLToPath(new URL('../scenarios/', import.meta.url));
 const files = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
 /** Scenarios the checks depend on, kept apart so the examples can change freely. */
-const FIX = new URL('./fixtures/scenarios/', import.meta.url).pathname;
+const FIX = fileURLToPath(new URL('./fixtures/scenarios/', import.meta.url));
 const read = (f: string) => JSON.parse(readFileSync(FIX + f, 'utf8')) as Scenario;
 const readExample = (f: string) => JSON.parse(readFileSync(DIR + f, 'utf8')) as Scenario;
 const imageOf = (s: Scenario) => (s.track.type === 'png' ? decodeDataUrl(s.track.image) : undefined);

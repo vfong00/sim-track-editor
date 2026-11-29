@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadScenario, Race, type Scenario } from '../src/core';
 import { RaceAt } from '../src/view/at';
@@ -9,7 +10,7 @@ import { RaceAt } from '../src/view/at';
  * stopped at that time, whose live state is the truth.
  */
 describe('viewer state at a time, from the logs', () => {
-  const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/rookie-rocket-rain.json', import.meta.url).pathname, 'utf8')) as Scenario;
+  const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/rookie-rocket-rain.json', import.meta.url)), 'utf8')) as Scenario;
   // A seed whose race has a grip change and contact damage. Any change to the driving changes the
   // races: re-pick it then (phase B moved it from the fixture's 42 to 44, phase D to 46).
   const opts = () => loadScenario({ ...scn, seed: 46 }).options;

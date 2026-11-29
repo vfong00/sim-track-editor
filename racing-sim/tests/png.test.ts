@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { polylineSelfIntersects, trackFromPng, type Vec } from '../src/core';
 import { decodeGrayPng } from '../src/cli/png-node';
 
@@ -7,7 +8,7 @@ describe('PNG import', () => {
     ['gb', 5891],
     ['yas', 5281],
   ])('%s: closed, scaled to the given length, not self-intersecting', (name, len) => {
-    const t = trackFromPng(decodeGrayPng(new URL(`./fixtures/${name}.png`, import.meta.url).pathname), len);
+    const t = trackFromPng(decodeGrayPng(fileURLToPath(new URL(`./fixtures/${name}.png`, import.meta.url))), len);
     expect(Math.abs(t.length / len - 1)).toBeLessThan(0.002);
     expect(t.ds).toBeGreaterThan(0.95);
     expect(t.ds).toBeLessThan(1.05);
@@ -20,7 +21,7 @@ describe('PNG import', () => {
   });
 
   it('scales with the requested length', () => {
-    const img = decodeGrayPng(new URL('./fixtures/yas.png', import.meta.url).pathname);
+    const img = decodeGrayPng(fileURLToPath(new URL('./fixtures/yas.png', import.meta.url)));
     expect(trackFromPng(img, 3000).length / trackFromPng(img, 6000).length).toBeCloseTo(0.5, 2);
   });
 });

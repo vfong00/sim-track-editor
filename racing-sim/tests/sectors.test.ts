@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   bestSectors, buildTrack, formatError, loadScenario, parseScenario, Race, type Scenario, ScenarioBuildError, sectorColor, sectorTimes, trackKey,
@@ -9,7 +10,7 @@ import { raceSummary } from '../src/view/summary';
 import { deltaToBest, sectorBoard, sectorCell } from '../src/view/tower';
 
 const fixture = (name: string) =>
-  JSON.parse(readFileSync(new URL(`./fixtures/scenarios/${name}.json`, import.meta.url).pathname, 'utf8')) as Scenario;
+  JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/scenarios/${name}.json`, import.meta.url)), 'utf8')) as Scenario;
 
 describe('sector times', () => {
   const scn = fixture('equal-field');

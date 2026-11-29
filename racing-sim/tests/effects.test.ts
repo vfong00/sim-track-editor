@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { DRIFT, FRAME_STRIDE, loadScenario, Race, type Scenario, STATUS } from '../src/core';
 import { brakeAt, PUFF_LIFE, puffsAt, SPARK_LIFE, skidMarksAt, sparksAt } from '../src/view/effects';
 
-const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
 
 describe('effects from the logs', () => {
   // The first seed whose race has a contact and a lock-up (the fixture's own seed doesn't have

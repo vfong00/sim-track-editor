@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAR_PRESETS, driverFromRatings, type Entrant, loadScenario, Race, racePace, ROSTER, type Scenario, STANDARD_CAR } from '../src/core';
 import { RaceAt } from '../src/view/at';
@@ -78,7 +79,7 @@ describe('follow panel stats', () => {
 });
 
 describe('timing tower modes', () => {
-  const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+  const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
   const race = new Race(loadScenario(scn).options);
   while (race.t < 200 && !race.finished) race.step();
   const at = new RaceAt(race, race.t);
@@ -158,7 +159,7 @@ describe('pedals from the log', () => {
 describe('kerbs', () => {
   it('go where the racing line uses the edge in corners: inside at the apex, outside either side', async () => {
     const { kerbsFor } = await import('../src/view/draw');
-    const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+    const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
     const race = new Race(loadScenario(scn).options);
     const t = race.track, line = race.lanes.line;
     const k = kerbsFor(t, line);

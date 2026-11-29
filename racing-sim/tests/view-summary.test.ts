@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadScenario, Race, type Scenario } from '../src/core';
 import { raceOver, raceSummary, summaryHtml } from '../src/view/summary';
@@ -78,7 +79,7 @@ describe('fastest lap per class', () => {
   it('a multi-class race marks the fastest lap of each class, in the tower and the result', async () => {
     const { towerCell, fastestLaps } = await import('../src/view/tower');
     const { RaceAt } = await import('../src/view/at');
-    const scn = JSON.parse(readFileSync(new URL('./fixtures/scenarios/equal-field.json', import.meta.url).pathname, 'utf8')) as Scenario;
+    const scn = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/scenarios/equal-field.json', import.meta.url)), 'utf8')) as Scenario;
     const r = new Race(loadScenario({
       ...scn,
       cars: [{ id: 'fast', preset: 'gt3' }, { id: 'slow', preset: 'mx5' }],

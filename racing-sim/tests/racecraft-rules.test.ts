@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAR_WIDTH, cornerRoom, FRAME_STRIDE, HIT_LEN, HIT_W, KERB_GRIP, loadScenario, Race, ROOM_LEVEL, type Scenario, solveSpeedProfile, STATUS } from '../src/core';
 import { decodeDataUrl } from '../src/cli/png-node';
@@ -15,7 +16,7 @@ import { pedals } from '../src/view/trace';
  *   npx vitest run --testNamePattern='^(?!.*\[slow\])'
  */
 const load = (file: string) => {
-  const scn = JSON.parse(readFileSync(new URL(`./fixtures/scenarios/${file}.json`, import.meta.url).pathname, 'utf8')) as Scenario;
+  const scn = JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/scenarios/${file}.json`, import.meta.url)), 'utf8')) as Scenario;
   return { scn, image: scn.track.type === 'png' ? decodeDataUrl(scn.track.image) : undefined };
 };
 const { scn, image } = load('f1-constructors-yas');

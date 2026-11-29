@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   CAR_PRESET_IDS, CAR_PRESETS, CarModel, generateTrack, LanePlans, LaneSet, loadScenario, overallAbility, pickRoster, ROSTER, type Scenario, simulateLap,
 } from '../src/core';
 
-const read = (f: string) => JSON.parse(readFileSync(new URL(`./fixtures/scenarios/${f}`, import.meta.url).pathname, 'utf8')) as Scenario;
+const read = (f: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/scenarios/${f}`, import.meta.url)), 'utf8')) as Scenario;
 
 describe('car presets', () => {
   const track = generateTrack({ seed: 7 });

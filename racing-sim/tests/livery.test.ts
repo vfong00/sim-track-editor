@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CAR_PRESETS, loadScenario, type Scenario, STANDARD_CAR } from '../src/core';
 import { bodyShape, contrast, liveries, luminance } from '../src/view/livery';
 
 /** An example's field (on a generated track, as listed: only the entrants matter here). */
 const example = (name: string): Scenario => {
-  const s = JSON.parse(readFileSync(new URL(`../scenarios/${name}.json`, import.meta.url).pathname, 'utf8')) as Scenario;
+  const s = JSON.parse(readFileSync(fileURLToPath(new URL(`../scenarios/${name}.json`, import.meta.url)), 'utf8')) as Scenario;
   return { ...s, track: { type: 'generated', seed: 1 }, race: { ...s.race, gridOrder: 'as-listed' } };
 };
 
