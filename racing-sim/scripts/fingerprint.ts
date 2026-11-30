@@ -21,8 +21,9 @@ import { installLineStore } from '../src/cli/line-store';
 installLineStore(import.meta.url, '../src/core');
 
 const SCENARIOS = [
-  'f1-constructors-monza', 'f1-constructors-yas', 'gt3-laguna-seca', 'gt3-laguna-seca-rolling',
-  'mx5-cup-laguna-seca', 'safety-car-yas', 'multiclass-silverstone', 'drying-silverstone',
+  'f1-constructors-monza', 'f1-constructors-yas', 'gt3-laguna-seca', 'tests/fixtures/scenarios/gt3-laguna-seca-rolling',
+  'mx5-cup-laguna-seca', 'safety-car-yas', 'tests/fixtures/scenarios/multiclass-silverstone',
+  'tests/fixtures/scenarios/drying-silverstone',
 ];
 const SEEDS = [1, 2];
 
@@ -45,7 +46,7 @@ function hashRace(r: Race): Record<string, string> {
 }
 
 function one(name: string) {
-  const data = JSON.parse(readFileSync(`scenarios/${name}.json`, 'utf8'));
+  const data = JSON.parse(readFileSync(name.includes("/") ? `${name}.json` : `scenarios/${name}.json`, 'utf8'));
   const res = parseScenario(data);
   if (!res.ok) throw new Error(`${name}: invalid scenario`);
   const png = data.track?.type === 'png' && data.track.image ? decodeDataUrl(data.track.image) : undefined;

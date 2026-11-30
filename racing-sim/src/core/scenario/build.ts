@@ -35,7 +35,8 @@ export function trackFromMap(name: string, width?: number): Track {
     if (i) len += hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
   }
   const n = px.length - 1;
-  track.pit = { xs: px, ys: py, length: len, entry: track.toFrame(px[0], py[0]), exit: track.toFrame(px[n], py[n]) };
+  // A map may have no pit lane (F2: the Epic Hyperway at its road limits).
+  if (n > 0) track.pit = { xs: px, ys: py, length: len, entry: track.toFrame(px[0], py[0]), exit: track.toFrame(px[n], py[n]) };
   track.cornerNames = m.corners;
   track.attribution = m.attribution;
   return track;

@@ -17,6 +17,7 @@ import { drawSpeedTrace, pedals, type TracePoint } from './trace';
 import { raceOver, raceSummary, summaryHtml } from './summary';
 import { type ChartKind, chartsHtml, fmtValue, type LapChart, lapChart, lapChartData } from './charts';
 import { qualiHtml, qualiSummary } from './quali';
+import { fmtSpeed, setSpeedUnit, speedUnit } from './units';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('c');
@@ -522,7 +523,7 @@ function renderHud(s: Session, at: RaceAt, i: number, v: number, pos: number) {
   const damage = at.damage(i);
   hudLive.innerHTML = `
     <div class="row"><span style="color:${c.entrant.color};font-weight:600">${c.entrant.driver.name}</span><span>P${pos}</span></div>
-    <div class="big">${(v * 3.6).toFixed(0)} km/h</div>
+    <div class="big">${fmtSpeed(v)}</div>
     <div class="row"><span class="lbl">This lap</span><span>${fmtTime(cur)}${deltaHtml(deltaToBest(at, i))}</span></div>
     ${sectorRow(at, i)}
     <div class="row"><span class="lbl">Last lap</span><span>${laps.length ? fmtTime(laps[laps.length - 1]) : '–'}</span></div>
@@ -537,7 +538,7 @@ function renderHud(s: Session, at: RaceAt, i: number, v: number, pos: number) {
 
 /**
  * The followed car's tyres and fuel (phase E): temperature (blue cold, red hot, the window
- * TYRE.lo–hi between), tread used and the grip they give, and minutes of fuel left.
+ * TYRE.lo–hi between), tread used and the grip they give, and and fuel left (in laps).
  */
 function tyreRows(at: RaceAt, i: number): string {
   const t = at.tyres(i);
@@ -545,7 +546,13 @@ function tyreRows(at: RaceAt, i: number): string {
   const cls = t.temp < TYRE.lo ? 'cold' : t.temp > TYRE.hi ? 'hot' : '';
   const loss = (1 - t.grip) * 100;
   return `<div class="row" title="Tyre temperature (they give all their grip from ${TYRE.lo} to ${TYRE.hi} °C), tread used (a set is worn out after about an hour of racing) and the grip they give now"><span class="lbl">Tyres</span><span><span class="ty ${cls}">${t.temp.toFixed(0)} °C</span> · ${(t.wear * 100).toFixed(0)}% worn · ${loss < 0.05 ? 'full grip' : `−${loss.toFixed(1)}% grip`}</span></div>
-    <div class="row" title="Fuel left, in minutes of racing. The car gets lighter (and quicker) as it burns it."><span class="lbl">Fuel</span><span>${t.fuel.toFixed(1)} min</span></div>`;
+    <div class="row" title="Fuel left, in laps at race pace (${t.fuel.toFixed(1)} minutes of racing). The car gets lighter (and quicker) as it burns it."><span class="lbl">Fuel</span><span>${fuelLaps(at, i, t.fuel)}</span></div>`;
+}
+
+/** Fuel left in laps: fuel is minutes of running at the class's reference race lap on this track (phase E), so laps = minutes / that lap. */
+function fuelLaps(at: RaceAt, i: number, minutes: number): string {
+  const lap = at.r.cars[i].tyreCal?.lap;
+  return lap ? `${((minutes * 60) / lap).toFixed(1)} laps` : `${minutes.toFixed(1)} min`;
 }
 
 /** The followed car's latest racecraft decision (phase B), for a few seconds after it's made. */
@@ -611,7 +618,7 @@ let statsOpen = localStorage.getItem('racing-sim.statsOpen') === '1';
 function renderStats(s: Session, at: RaceAt, i: number) {
   // The ideal race lap changes with grip and damage: part of the key.
   const ideal = statsOpen ? idealRaceRow(s, at, i) : '';
-  const key = `${i}/${statsOpen}/${ideal}`;
+  const key = `${i}/${statsOpen}/${ideal}/${speedUnit()}`;
   if (key === statsKey) return;
   statsKey = key;
   // Watching a qualifying run: rank against the race's field, not the one car on track.
@@ -1116,6 +1123,15 @@ function toggleVersion() {
 }
 syncVersion();
 
+/** Speeds in mph instead of km/h (remembered; off by default). */
+setSpeedUnit(localStorage.getItem('racing-sim.speedUnit') === 'mph' ? 'mph' : 'kmh');
+function toggleMph() {
+  setSpeedUnit(speedUnit() === 'mph' ? 'kmh' : 'mph');
+  localStorage.setItem('racing-sim.speedUnit', speedUnit());
+  if (S && followIdx >= 0) renderStats(S, new RaceAt(S.race, S.clock), followIdx);
+  syncViewOpts();
+}
+
 function toggleNames() {
   showNames = !showNames;
   syncViewOpts();
@@ -1130,6 +1146,7 @@ const VIEW_OPTS: { id: string; label: string; key?: string; title: string; on: (
   { id: 'spoilers', label: 'Spoilers', key: 's', title: 'Show every event of the race in the feed and on the timeline, not just what you have watched', on: () => showSpoilers, toggle: toggleSpoilers },
   { id: 'craft', label: 'Racecraft choices', title: 'The followed driver\'s latest attack or defence choice in their panel', on: () => showCraft, toggle: toggleCraft },
   { id: 'feedorder', label: 'Events oldest first', title: 'The event feed in race order (off: newest first)', on: () => feedOldest, toggle: toggleFeedOrder },
+  { id: 'mph', label: 'Speeds in mph', title: 'Show speeds in mph instead of km/h', on: () => speedUnit() === 'mph', toggle: toggleMph },
   { id: 'version', label: 'Version', title: 'The build (last commit and its date) at the top right', on: () => showVersion, toggle: toggleVersion },
   { id: 'curv', label: 'Curvature colours', key: 'k', title: 'Debug view: colour the track edges by curvature, green straight to red tight, instead of kerbs', on: () => showCurvature, toggle: toggleCurvature },
 ];
@@ -1234,7 +1251,7 @@ function resetZoom() {
 }
 
 /** The example the viewer opens on when the URL asks for nothing else. */
-const DEFAULT_EXAMPLE = 'f1-spec-silverstone';
+const DEFAULT_EXAMPLE = 'f1-constructors-silverstone';
 
 /** First scenario: a shared link (#s=...), an example (?scenario=name), the URL parameters, else the default example. */
 async function initial(): Promise<Scenario> {

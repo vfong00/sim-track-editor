@@ -7,10 +7,11 @@ full: `git show c0417b2:racing-sim/docs/HANDOFF.md`); E's is still below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
 **Phase F (real-map tracks) is built; next phase G**, pit stops, strategy and tyre management on
-F's real pit lanes. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+F's real pit lanes. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
-management on F's real pit lanes, H rain, I marshalling, J the director.
+management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
+user, 2026-11-30), K the director. F2, the Epic Hyperway street track, ran beside G (below).
 
 **Watch-list tools** (rewritten 2026-11-29; the old ones were lost with the old machine):
 `npx tsx scripts/scan.ts [scenario ...] [--seeds 1-4] [--laps N]` runs races side by side and
@@ -76,6 +77,52 @@ rather than copying them.
 > it isn't the width; likely low-speed grip); the GT3 preset ~7% slow at Laguna; width varies
 > along a real lap but the sim has one per track; the MX-5 T3 queue pile-up (phase I). Done: pit
 > stops and strategy in the watch races, tests, `batch`, a watch list, the full suite, H's kickoff.
+
+## Phase F2: what landed (2026-11-30)
+
+A street track beside phase G, in its own branch: the **Epic Hyperway** (the user's name), a loop
+of Hubble Road, Milky Way, Epic Lane and Northern Lights Road in Verona, Wisconsin. Also the app's
+name, **Track Monster** (the user's; the code still says racing-sim).
+
+- **Data**: `tracks/osm/verona.json`, one Overpass query the user approved (`way["highway"]` with
+  those four names in a box round the loop, `out body geom`). © OpenStreetMap contributors.
+- **Routing** (`routeLoop` in `scripts/osm-track.ts`, config `route`): city streets are many
+  ways sharing nodes, so it follows the named roads node to node in the given order, obeying
+  `oneway` (Dijkstra over node and road). Anticlockwise (the user's order; better racing: a 1.1 km
+  straight into T1 and 650 m of sweepers into T5) only routes with a link across Northern Lights'
+  median at Hubble, which the map doesn't draw (`junctionGap`, 30 m) or with Northern Lights
+  merged.
+- **Two maps** (the user dropped the idealised one: merged, the real road is as wide):
+  - `verona`, "Epic Hyperway", 5,774 m, 11 m: Northern Lights' carriageways and the island taken
+    as one road (`merge`: the loop runs on the middle where the other carriageway is within 30 m;
+    it keeps one carriageway at T2's S-bend and near T4, 38–46 m apart); junctions rounded to
+    R 10 m (`minRadius`: OSM draws two centrelines meeting at a point); the width is the lap's mean
+    from lanes (3.6 m a lane, 1.5 m a bike lane; no width tags): 7.2 m streets, 15–28 m merged;
+    an invented pit lane (`pitLane`, flagged in the file) outside the Epic straight, 614 m.
+  - `verona-strict`, "Epic Hyperway (road limits)", 5,788 m, 3.6 m (the narrowest lane: one
+    width per track, so the narrowest everywhere), each road's own carriageway (Northern Lights
+    northbound), no pit lane. Hotlap only (`civilian-epic-hyperway-hotlap`: a Camry-like car).
+- **Turns** (invented numbering, the user's names): T1 Northern Lights, T2 The Split, T3 Staff
+  Park B, T4 Jabberwocky, T5 Hubble, T6 Baby Corkscrew, T7 Overflow, T9 Hubble Bend, T10 Abyss,
+  T11 Deep Space, T12 UGM, T13 Milky Way, T15 Barn, T18 Epic. Kinks the race also counts take
+  the turn before them and a letter (T18A); at 3.6 m there are 12 of them.
+- **Examples** (the user's cleanup): out of the list are the drawn circuit, the drying track,
+  both multi-class and F1-spec Silverstone, GT3 Laguna rolling, the lab field and the 40-lap
+  Monza; all kept as fixtures. New: `mx5-epic-hyperway`, `gt3-epic-hyperway`, the hotlap. The
+  viewer opens on F1 constructors at Silverstone.
+- **Viewer**: ⚙ → "Speeds in mph" (remembered; `src/view/units.ts`); fuel shown in laps left
+  (minutes over the class's reference race lap; minutes in the tooltip).
+- **Measured** (16 seeds; new tracks, no baseline): MX-5 (20 cars, 4 laps) best laps ~2:27–2:29,
+  passes 19.9, contacts 1.6, spins 1.5, DNFs 0.3, chaos 0.22, in a train 63% of the time; GT3
+  (16, rolling, 5 laps) ~2:03, passes 8.4, contacts 0.9, DNFs 0, chaos 0.15. Against MX-5 Laguna
+  (92 passes, 13.6 contacts at 30 cars, 6 laps) it's clean and processional: 11 m is wide, and the
+  junctions are single-file. Hotlap: civilian ~3:06, MX-5 ~2:33 at 3.6 m.
+- **Checks**: `tests/maps.test.ts` (both maps: length, closed, corners named, stored = built; the
+  route in the user's order and anticlockwise, every one-way way driven its way at the road
+  limits, no anticlockwise loop without the median link, merged width, narrowest width, junction
+  radii over 10 m). Maps may have no pit lane (`trackFromMap`).
+- **Open**: width per point (phase J, the user: don't waste Yas's outline or these lanes); the
+  merged Northern Lights centre cuts its bends ~0.4%; GT3 is processional here.
 
 ## Phase F: what landed (2026-11-30)
 
@@ -331,10 +378,12 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `Race.paceOf`. Qualifying grids run each car's session (`src/core/race/qualifying.ts`).
 - **Scenarios** (`src/core/scenario/`): strict validation; PNG tracks take `reverse` and
   `start` (metres along the trace to the start line); map tracks (`{ type: 'map', name }`, phase F)
-  are Monza, Yas, Laguna and Silverstone from OpenStreetMap (`src/core/track/maps/`, built by
-  `scripts/osm-track.ts` from `tracks/osm/`). Examples shown in the viewer live in
-  `scenarios/` and can change freely; the checks use their own copies in
-  `tests/fixtures/scenarios/`. Track images: `tests/fixtures/*.png` (Laguna and the
+  are Monza, Yas, Laguna and Silverstone from OpenStreetMap, plus the Epic Hyperway (`verona`,
+  `verona-strict`, F2) (`src/core/track/maps/`, built by `scripts/osm-track.ts` from
+  `tracks/osm/`). Examples shown in the viewer live in `scenarios/` and can change freely; the
+  checks use their own copies in `tests/fixtures/scenarios/`, and examples taken out of the list
+  stay there as fixtures (`RETIRED` in `tests/examples/examples.ts`: they hold the drawn and
+  generated tracks and the spin, retire and grip events). Track images: `tests/fixtures/*.png` (Laguna and the
   Nordschleife are cleaned-up, upscaled versions of the originals).
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
   the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).

@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "name": "GT3 at the Epic Hyperway",
+  "description": "Sixteen roster drivers in GT3 cars at the Epic Hyperway, the Verona, Wisconsin street loop (OpenStreetMap; Northern Lights Road merged into one wide road, the pit lane invented). A rolling start; qualifying sets the grid; five laps.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "verona"
+  },
+  "race": {
+    "laps": 5,
+    "gridOrder": "qualifying",
+    "start": "rolling"
+  },
+  "cars": [
+    {
+      "id": "gt3",
+      "preset": "gt3"
+    }
+  ],
+  "field": {
+    "count": 16,
+    "pick": "mix",
+    "car": "gt3"
+  }
+}

@@ -156,14 +156,19 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     Only a car stopped on the road (a crash, a spin it can't rejoin from) is a hazard. Marshals
     clear a car in the run-off sooner (20 s) than one on the road (40 s).
   - The result panel's Charts tab: lap times, gap to the leader, position.
-  - Long one-set races to see them in: `scenarios/f1-constructors-monza-long.json` (40 laps).
+  - Long one-set races to see them in: `tests/fixtures/scenarios/f1-constructors-monza-long.json` (40 laps; out of the examples list since F2).
   - Worn tyres alone never retire a car. Drivers going all out late in a race, by their grip
     left and their risk-taking, is tyre management: G (the user, 2026-11-29).
 - **F. Real-map tracks.** M–L ("Real-map tracks" below, pulled into the sprint): the watch
   tracks (Monza, Yas, Laguna) from OpenStreetMap geometry, with their pit lanes where mapped,
   so G gets a real lane. **Done 2026-11-30**, with Silverstone (the user's call); what landed is in
   the handoff → "Phase F". Left open: tight corners ~30% under real speeds on every class (not
-  the width), the GT3 preset ~7% slow, width that varies along the lap.
+  the width), the GT3 preset ~7% slow, width that varies along the lap (now phase J).
+- **F2. A street track: the Epic Hyperway.** M. **Done 2026-11-30**, in its own branch beside G;
+  what landed is in the handoff → "Phase F2". Verona, Wisconsin's Hubble Road, Milky Way, Epic
+  Lane and Northern Lights Road from OpenStreetMap, routed node to node; two maps (the race
+  version, Northern Lights merged, with an invented pit lane; the road limits, 3.6 m, hotlap
+  only). The examples list cleaned up (the user's picks).
 - **G. Pit stops, strategy and tyre management.** L
   - A pit lane (path, speed limit, boxes) from F's geometry, and stops for tyres. No refuelling:
     the user ruled no races over an hour, so no fuel stops (see the handoff → "Phase E").
@@ -196,7 +201,13 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     with `safetyCar: "auto"` react to a stopped car.
   - Debris (the user's idea): contacts and crashes leave debris on the road, which can cause
     punctures (E2's) until marshals clear it, under a yellow.
-- **J. Auto-director and a first playable mode.** M
+- **J. Width that varies along the lap.** M–L (the user, 2026-11-30: don't waste the data F and
+  F2 collected). A width (or a half-width each side) per point instead of one per track, read
+  everywhere the width is now: the racing-line bounds, lanes, off-track, corner room, the viewer.
+  Data: Yas's `area:highway` outline (13–14 m, ~19 at T5 and T9, ~11 at T12), the Epic
+  Hyperway's lanes (7.2 m streets, 15–28 m Northern Lights merged; `BuiltMap.widths`),
+  Silverstone's width tags. Tracks without data race exactly as before (fingerprint check).
+- **K. Auto-director and a first playable mode.** M
   - The director camera follows battles and cuts to incidents.
   - "You be the steward": the director takes you to each incident, you make the call, and it
     shows how close you were to the auto-marshal's decision.

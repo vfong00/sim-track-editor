@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "MX-5 Cup at the Epic Hyperway",
+  "description": "Twenty roster drivers in MX-5 Cup cars at the Epic Hyperway, a street loop in Verona, Wisconsin, built from OpenStreetMap: down the Epic Lane straight into the hard left at Northern Lights (T1), north on Northern Lights Road (both carriageways and the island taken as one wide road), left at Hubble, the Hubble Bend, right onto Milky Way's esses and left at Epic back onto the straight. The pit lane is invented. Qualifying sets the grid; four laps.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "verona"
+  },
+  "race": {
+    "laps": 4,
+    "gridOrder": "qualifying"
+  },
+  "cars": [
+    {
+      "id": "mx5",
+      "preset": "mx5"
+    }
+  ],
+  "field": {
+    "count": 20,
+    "car": "mx5"
+  }
+}
