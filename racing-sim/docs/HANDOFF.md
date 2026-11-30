@@ -6,8 +6,8 @@ and sprint phases A–E. What landed for each is in git history (the docs at c04
 full: `git show c0417b2:racing-sim/docs/HANDOFF.md`); E's is still below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**In progress: E2, punctures and retiring off the track (an extension of E)**; next phase F,
-the real-map remap. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+**Phase F (real-map tracks) is built; next phase G**, pit stops, strategy and tyre management on
+F's real pit lanes. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J the director.
@@ -57,69 +57,99 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase F (real-map tracks). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase
-> E2: what landed", "Phase E: what landed") and phase F in the sprint section of
-> `racing-sim/docs/PLAN.md`, plus "Real-map tracks" further down the plan.
+> Racing sprint, phase G (pit stops, strategy and tyre management). Read `racing-sim/docs/HANDOFF.md`
+> (sprint loop, "Phase F: what landed", "Phase E: what landed") and phase G in the sprint section of
+> `racing-sim/docs/PLAN.md` (its tyre-management rulings from the user, 2026-11-29).
 >
-> Goal: the watch tracks (Monza, Yas, Laguna Seca) built from OpenStreetMap geometry instead of
-> traced images (true length and corner radii; the plan lists what the traces get wrong), with
-> each track's pit lane where OSM maps it, so phase G (pit stops, strategy and tyre management)
-> gets a real lane. Querying OSM sends the area and names to a public service: ask the user
-> first, and say exactly what will be sent.
+> Goal: stops for tyres down F's real pit lanes (`Track.pit`: the lane's polyline, where it leaves
+> and rejoins the lap; Monza, Yas, Laguna and Silverstone), a speed limit and boxes along it;
+> compounds so a stop is worth making; undercut and overcut; tyre management split the user's way
+> (~60% driver, ~20% team, ~20% either). No refuelling. A punctured car limps to the pits instead
+> of retiring.
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: the design (how OSM
-> ways become a track: width, start line, sectors; what happens to the scenarios, fixtures and
-> baselines built on the traced tracks), how it's measured (lap times and corner speeds against
-> real ones, then `batch` against `baselines/phase-e/` per track), and the questions for the user.
-> Start the viewer (`racing-sim-dev`) when posting moments, link them as
-> `?scenario=<name>&seed=N`, and stop it once the user says go.
+> Open with one message (sprint loop step 1) and wait for the user's go: the design, how it's
+> measured (`batch` against `baselines/phase-f/`), the questions (blankets, stop times, unsafe
+> release, the safety car's cheap stop). Start the viewer (`racing-sim-dev`) when posting moments,
+> link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
 >
-> Left open: the MX-5 T3 queue pile-up (phase I, yellows); Yas passes −28% from D (re-measure on
-> the real track). Done: the watch tracks on real geometry, the tests and examples moved over,
-> `batch` against the baselines, a watch list, the full suite passing, and the G kickoff here.
+> Left open from F: tight corners ~30% under real speeds on every class (Yas's road outline shows
+> it isn't the width; likely low-speed grip); the GT3 preset ~7% slow at Laguna; width varies
+> along a real lap but the sim has one per track; the MX-5 T3 queue pile-up (phase I). Done: pit
+> stops and strategy in the watch races, tests, `batch`, a watch list, the full suite, H's kickoff.
 
-## Phase E2: what landed (2026-11-29)
+## Phase F: what landed (2026-11-30)
 
-A grab bag of fixes after E (the user's name for it): punctures, retiring off the track, quicker
-marshals in the run-off, more charts. Tyre management moved to G with pit stops (see PLAN). The
-five watch scenarios are unchanged against `baselines/phase-e/` (16 seeds) except one MX-5 race
-(an off-road puncture: DNFs 0.88 → 0.94); `scripts/fingerprint.ts` against E's code: 14 of 16
-races bit-identical, the two MX-5 races differ by their punctures. The 40-lap Monza race
-(`scenarios/f1-constructors-monza-long.json`, ~53 min on one set), E → E2 at 16 seeds: punctures
-2.9 a race (2.7 on worn tyres), DNFs 0.06 → 2.25 (the rest limp to the flag), passes 162 → 155,
-lap trend +1.02 → +0.74 s (the worst-worn cars retire instead of falling back), chaos 0.31 → 0.50.
+The watch tracks, and Silverstone (the user's call), on OpenStreetMap geometry instead of traced
+images, with their real pit lanes, widths where known and real turn numbers. Lengths now match the
+official ones to 0.15% (Monza 5,798 / 5,793 m, Yas 5,290 / 5,281, Laguna 3,600 / 3,602, Silverstone
+5,892 / 5,891). Every example on these four tracks uses them; Nordschleife stays a PNG trace.
 
-- **Punctures** (`PUNCTURE`, `punctureRisk` in `tyres.ts`): 2% per off at over 15 m/s (the cause
-  is the off), and from wear: none below 90% worn, `rate · w²` per second past it (~5% a lap on a
-  worn-out tyre), ×(1 + (temp − 105)/10) on a hot one. The user's rules for a punctured car: on
-  its last lap (or once the leader has the flag) it limps on to the flag at 60% grip; on its
-  second-to-last only if it would still beat a car behind to the flag (`limpBeats`: its lap time
-  on the punctured tyre against each car's plan lap time and gap; a guess, so it can be wrong);
-  earlier, it retires "with a puncture". Worn tyres alone never retire a car. Puncture draws use
-  their own stream per car (`punctureRng`), so a race without a puncture is the race it was.
-  Event `puncture`; batch metrics `punctures`, `wornPunctures`.
-- **Retiring** (`RETIRE_PARK`, `RETIRE_CRAWL` in `race.ts`): a retiring car drives off the nearer
-  side into the run-off, 4 m past the edge, crawling at 6 m/s until it's there (stopping short
-  left slow retirements on the road). So `safetyCar: "auto"` only reacts to a crash on the road.
-  Marshals clear a car at rest clear of the road after 20 s (`INCIDENTS.clearAfterOff`), one on
-  the road after 40 s. `Race.crash(i)` is a hook for the checks, like `spin(i)`.
-- **Viewer**: punctures in the feed and on the timeline, and drawn (`src/view/effects.ts`: a
-  burst of tyre rubber and smoke when it goes, then rim sparks behind the car while it still
-  rolls, limping or crawling off; the user asked for it after watching); a Charts tab in the result panel (lap
-  times, gap to the leader, position, lap by lap; `src/view/charts.ts`);
-  `?scenario=<example>&seed=N` opens an example at a seed.
-- **Tools**: `scripts/scan.ts` (kinds now include `puncture`), `scripts/decisions.ts`.
-- **Checks**: `tests/punctures.test.ts` (from the log over 6 short races on tyres worn 20× faster:
-  wear punctures only past 90% worn, off-road ones caused by an off, retire unless on the last
-  lap (or the one before, limping), finish when limping, retired cars at rest clear of the road;
-  none without tyres); `tests/safety-car.test.ts` ('auto' from a crash on the road; a retirement
-  brings none out; a car boxed in by run-off wrecks waits for the marshals and finishes);
-  `tests/view-charts.test.ts`.
-- **Open**: worn-tyre punctures take 2–3 cars out of a 40-lap race with no tyre management to
-  avoid them, and drivers going all out late on grip left is G's. The stuck-car retirement
-  (`stuckAfter`) has no check of its own now (its staged test is the boxed-in car above, which
-  the faster run-off clearing frees first). The long example adds ~40 s to one examples test
-  file.
+- **Data** (`tracks/osm/<name>.json`): Overpass answers for `way[highway=raceway]` and
+  `way[raceway]` in a box round each circuit (the user agreed what was sent, 2026-11-29), plus
+  `yas-area.json` (`area:highway` outlines; only Yas has one for the track). © OpenStreetMap
+  contributors, ODbL: the viewer shows the credit on a map track.
+- **Build** (`scripts/osm-track.ts`, config `MAPS` in it): the loop's ways in race order (all
+  `oneway`) → metres about the circuit's centre → centripetal Catmull-Rom through the nodes → 1 m
+  → the smoothest path within ±1.5 m of the mapped line (the racing-line solver on a 3 m corridor:
+  takes the kinks at nodes out without reshaping corners) → a Gaussian, σ 3 m (the corridor's path
+  still zigzags at metre scale, and the line solver turned that into a 1.8 m squiggle through
+  Yas T12 and the chicanes: the user caught it in the viewer) → scaled back to the mapped length
+  (the corridor cuts corners, 0.2–0.6% short) → rotated the way the circuit is usually drawn
+  (`rotate`; the user's call: north-up looked wrong) → begun at the start line (the old trace's,
+  carried over by fitting the trace onto the loop, 7–16 m rms). Output:
+  `src/core/track/maps/<name>.json` (points, pit lane, width, turns, hash). Rebuild after changing
+  the config; `tests/maps.test.ts` checks the stored maps are what the script builds.
+- **Scenario**: `track: { type: 'map', name, width? }`; width defaults to the map's.
+  `Track.pit` (polyline, entry and exit as s and d), `Track.cornerNames` (every real turn:
+  `{ turn, name?, at }`), `Track.attribution`. The race names its corners by the nearest real turn,
+  so events say "T3" (the user: the number alone in logs); the viewer labels "T3 Curva Grande".
+  Real turns the race doesn't count as corners (Monza T3, Silverstone T8 Woodcote) are labelled
+  too. Yas T10–T16 follow published turn guides; Silverstone T12–T13 are unnamed.
+- **Widths** (one per track; the sim has no varying width): Monza 11 m (monzanet.it: 10–12), Yas
+  13.5 (the median of its OSM outline: 13–14 m most of the lap, ~19 at T5 and T9, ~11 at T12),
+  Laguna 12 (a guess: no figure found; the FIA minimum), Silverstone 15 (OSM tags and MotoGP data).
+- **Lap times** (the pole, qualifying at the limit) and real: F1 Monza 1:16.9 (~1:19.3, real pole),
+  F1 Yas 1:23.4 (~1:22.6), F1 Silverstone 1:22.5 (~1:25.8), MX-5 Laguna 1:39.2 (record ~1:37.2),
+  GT3 Laguna 1:26.2 (IMSA GTD pole 1:20.9: the GT3 preset is ~7% slow, as it was on the trace).
+  No preset retuned (the agreed rule: only if a class is >3% off on every track).
+- **Corner speeds** (F1 Monza, km/h, sim vs real): Lesmo 1/2 193/184 (175–180), Parabolica 207
+  (215), Ascari 215–262; Roggia 99 (110–120), Rettifilo 54 (74–86). Fast corners are right; tight
+  ones are ~30% slow on every track and class (Yas T6 44, T12 54; the Corkscrew 47 for GT3). Not
+  the width: 14 m at Monza changes Rettifilo by 4 km/h, and Yas's outline shows T6 and T12 are no
+  wider than the rest. Most likely the cars' low-speed grip; not tuned (the user: judge the
+  results once the work is done).
+- **Batch** (16 seeds against `baselines/phase-e/`; new races, so compare means, not seeds):
+  Monza passes 60 → 70 (+17%), contacts 5.0 → 9.1, lead changes 4.3 → 11.4 (Alvarez and Abreu
+  swap on the straights), DNFs 0 → 0.25; Yas passes 20.9 → 17.7 (−16%, n.s.; the user: Yas is
+  known to be processional), contacts 0.6 → 3.8, lap-1 contacts 0.5 → 1.3; safety-car Yas passes
+  7.1 → 10.8, contacts 0.4 → 2.4, spins 0.2 → 1.3 (pile-ups at T6); GT3 and MX-5 Laguna level.
+  Fastest laps 1–2% slower at Monza and Yas. Saved as the end of F: `baselines/phase-f/` (if the
+  user agreed).
+- **Checks**: `tests/maps.test.ts` (lengths, closed and not crossing, no node kinks, pit lane
+  joined at both ends and beside the line, every corner a real turn in lap order, stored = built);
+  the stuck-car retirement again (`tests/safety-car.test.ts`, marshals held back). The racecraft
+  rule checks pass at their old limits on the real tracks. Before the squiggle fix three failed
+  (rear-ends 5, squeezed off 3, three-wide 1), all at the squiggling corners.
+- **From the user's rulings on F's moments**: Yas s2 T1 lap 1, Hughes squeezing Olsen: not an
+  incident (Olsen dived and got past). Monza s4's lead swapping on the straights: no different
+  from before. Monza s1 Rettifilo and Yas s2 T12 crashes: the squiggle, fixed.
+- **Open**: tight corners too slow (above); the GT3 preset; width that varies along the lap (only
+  Yas has the data, and there it wouldn't speed up the slow corners); Laguna's width is a guess;
+  the line solver still leaves a ±7 cm ripple (period 3) in the tightest corners, as the traces had.
+
+### Watch list (end of F)
+
+Scanned at seeds 1–4 of the watch set (`npx tsx scripts/scan.ts --seeds 1-4`). Race clock.
+
+1. Monza s2, 4:30–12:28: Alvarez and Abreu swap the lead 15 times, twice on the last lap, almost
+   all on the straights. The tow on the real Monza's longer straights.
+2. Monza s1, 6:37.2, lap 5, T11 Parabolica: Bianchi and Fontaine touch, Fontaine crashes out.
+3. MX-5 s3, 6:31–6:58, lap 4, T8 Corkscrew: a 12-car pile-up, four abreast behind it. The queue
+   problem (phase I: yellows).
+4. Safety-car Yas s2, 3:11–3:15, lap 2, T6: six cars pile into a spun Hughes; s3 12:24.5 the same
+   corner. T6 is the 44 km/h chicane.
+5. GT3 s1, 0:16.4–0:18.0, lap 1, T2 Andretti Hairpin: four cars collide off the rolling start.
+6. Yas s1–s3, 0:15–0:18, lap 1, T1: three abreast every time, no contact.
 
 ## Phase E: what landed (2026-11-28)
 
@@ -300,7 +330,9 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `pace` is the limit (qualifying); races run at `racePace` (a margin set by consistency) via
   `Race.paceOf`. Qualifying grids run each car's session (`src/core/race/qualifying.ts`).
 - **Scenarios** (`src/core/scenario/`): strict validation; PNG tracks take `reverse` and
-  `start` (metres along the trace to the start line). Examples shown in the viewer live in
+  `start` (metres along the trace to the start line); map tracks (`{ type: 'map', name }`, phase F)
+  are Monza, Yas, Laguna and Silverstone from OpenStreetMap (`src/core/track/maps/`, built by
+  `scripts/osm-track.ts` from `tracks/osm/`). Examples shown in the viewer live in
   `scenarios/` and can change freely; the checks use their own copies in
   `tests/fixtures/scenarios/`. Track images: `tests/fixtures/*.png` (Laguna and the
   Nordschleife are cleaned-up, upscaled versions of the originals).

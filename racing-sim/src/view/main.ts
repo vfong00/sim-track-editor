@@ -718,6 +718,16 @@ function frame(now: number) {
       ctx.fillStyle = '#ffb000';
       ctx.fillText('SC', q.x + 8 * dpr, q.y - 8 * dpr);
     }
+    if (s.track.attribution) {
+      // Map data credit (ODbL), top centre of the track view (the corners hold panels).
+      ctx.font = `${10 * dpr}px system-ui`;
+      ctx.fillStyle = 'rgba(200, 205, 215, 0.7)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(s.track.attribution, W / 2, 4 * dpr);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+    }
     if (r.lightsOut > 0 && s.clock < r.lightsOut + 1.5) drawLights(r.lightsOut, s.clock, dpr, W);
     // The result opens by itself once, when the viewer reaches the end of the race; rewinding closes it.
     const over = raceOver(r, at.k);

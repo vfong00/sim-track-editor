@@ -52,7 +52,7 @@ describe('Phase 6: invalid files fail with clear errors', () => {
     ['duplicate car', (s) => { s.cars[1].id = 'standard'; return s; }, ['cars[1].id: "standard" is used by another car']],
     ['car spec out of range', (s) => { s.cars[0].grip = 5; return s; }, ['cars[0].grip: must be between 0.3 and 3 (got 5)']],
     ['bad advanced rating', (s) => { s.drivers[0].advanced = { bravry: 1 }; return s; }, ['drivers[0].advanced.bravry: unknown key (did you mean "bravery"?)']],
-    ['unknown track type', (s) => { s.track = { type: 'oval' }; return s; }, ['track.type: must be one of "generated", "drawn", "png" (got string "oval")']],
+    ['unknown track type', (s) => { s.track = { type: 'oval' }; return s; }, ['track.type: must be one of "generated", "drawn", "png", "map" (got string "oval")']],
     ['too few drawn points', (s) => { s.track = { type: 'drawn', points: [[0, 0], [100, 0]] }; return s; }, ['track.points: needs at least 3 entries (got 2)']],
     ['bad drawn point', (s) => { s.track = { type: 'drawn', points: [[0, 0], [100, 0], [50]] }; return s; }, ['track.points[2]: must be [x, y] in metres (got [50])']],
     ['PNG without a data URL', (s) => { s.track = { type: 'png', image: 'track.png', length: 4000 }; return s; }, ['track.image: must be a PNG data URL']],

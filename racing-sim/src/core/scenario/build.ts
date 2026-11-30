@@ -1,5 +1,6 @@
 import { AVERAGE_RATINGS, DRIVER_COLORS, driverFromRatings, type Entrant } from '../agents/driver';
 import { overallAbility, ROSTER, type RosterDriver, rosterDriver } from '../agents/roster';
+import { hypot } from '../fmath';
 import { polylineSelfIntersects, type Vec } from '../math';
 import { CAR_PRESETS, type CarSpec, NEUTRAL_STYLE, STANDARD_CAR } from '../physics/model';
 import { fastLanes, type LaneSet } from '../race/lanes';
@@ -8,6 +9,7 @@ import { lanePlansFor, type RaceOptions, type ScriptedEvent } from '../race/race
 import { makeRng } from '../rng';
 import { generateTrack } from '../track/generate';
 import { trackFromPng } from '../track/png';
+import { TRACK_MAPS } from '../track/maps';
 import { Track } from '../track/track';
 import { type Scenario, type ScenarioError, type TrackShape, type TrackSpec, parseScenario } from './schema';
 
@@ -19,11 +21,35 @@ export const TRACK_CODE_VERSION = 2;
 
 export const DEFAULT_WIDTH = 14;
 
+/** A real-map track (phase F): the stored loop, its pit lane and corner names. */
+export function trackFromMap(name: string, width?: number): Track {
+  const m = TRACK_MAPS[name];
+  if (!m) throw new Error(`no map called "${name}"`);
+  const pts: Vec[] = [];
+  for (let i = 0; i < m.points.length; i += 2) pts.push({ x: m.points[i], y: m.points[i + 1] });
+  const track = Track.fromPolyline(pts, width ?? m.width);
+  const px = new Float64Array(m.pit.points.length / 2), py = new Float64Array(px.length);
+  let len = 0;
+  for (let i = 0; i < px.length; i++) {
+    px[i] = m.pit.points[2 * i]; py[i] = m.pit.points[2 * i + 1];
+    if (i) len += hypot(px[i] - px[i - 1], py[i] - py[i - 1]);
+  }
+  const n = px.length - 1;
+  track.pit = { xs: px, ys: py, length: len, entry: track.toFrame(px[0], py[0]), exit: track.toFrame(px[n], py[n]) };
+  track.cornerNames = m.corners;
+  track.attribution = m.attribution;
+  return track;
+}
+
 /** A track spec's shape with every default filled in (what the track actually depends on; not its sectors). */
 export function normalizeTrack(t: TrackSpec): Required<TrackShape> {
   const width = t.width ?? DEFAULT_WIDTH;
   if (t.type === 'generated') return { type: 'generated', seed: t.seed, width, complexity: t.complexity ?? 0.6 };
   if (t.type === 'drawn') return { type: 'drawn', points: t.points, width };
+  if (t.type === 'map') {
+    const m = TRACK_MAPS[t.name];
+    return { type: 'map', name: t.name, width: t.width ?? m?.width ?? DEFAULT_WIDTH, hash: m?.hash ?? '' };
+  }
   return { type: 'png', image: t.image, length: t.length, width, threshold: t.threshold ?? 200, smoothing: t.smoothing ?? 6, reverse: t.reverse ?? false, start: t.start ?? 0 };
 }
 
@@ -50,6 +76,7 @@ export function buildTrack(spec: TrackSpec, image?: ImageData): Track {
   const t = normalizeTrack(spec);
   try {
     if (t.type === 'generated') return checkSectors(spec, generateTrack({ seed: t.seed, width: t.width, complexity: t.complexity }));
+    if (t.type === 'map') return checkSectors(spec, trackFromMap(t.name, t.width));
     if (t.type === 'drawn') {
       const pts: Vec[] = t.points.map(([x, y]) => ({ x, y }));
       const track = Track.fromControlPoints(pts, t.width);

@@ -9,6 +9,7 @@
  * with no sign why. Optional fields have documented defaults (see `normalizeScenario`).
  */
 
+import { MAP_NAMES } from '../track/maps';
 import { CAR_PRESET_IDS, type CarPreset } from '../physics/model';
 
 export const SCENARIO_VERSION = 1;
@@ -21,7 +22,9 @@ export type TrackShape =
   /** Control points of a closed spline, in metres. */
   | { type: 'drawn'; points: [number, number][]; width?: number }
   /** A PNG data URL of a dark track line on a light background, scaled to `length` metres. */
-  | { type: 'png'; image: string; length: number; width?: number; threshold?: number; smoothing?: number; reverse?: boolean; start?: number };
+  | { type: 'png'; image: string; length: number; width?: number; threshold?: number; smoothing?: number; reverse?: boolean; start?: number }
+  /** A real-map track (`src/core/track/maps`, from OpenStreetMap); `width` defaults to the circuit's real one. `hash` is filled in by normalizeTrack, never written. */
+  | { type: 'map'; name: string; width?: number; hash?: string };
 
 /**
  * A track: its shape, plus timing that doesn't change the shape. `sectors`: where sectors 1 and
@@ -296,7 +299,7 @@ function validateTrack(v: V, path: string, t: unknown): void {
     err(v, path, `must be an object (got ${kind(t)})`);
     return;
   }
-  const types = ['generated', 'drawn', 'png'] as const;
+  const types = ['generated', 'drawn', 'png', 'map'] as const;
   if (!oneOf(v, join(path, 'type'), t.type, types)) {
     if (t.type === undefined) err(v, join(path, 'type'), 'is required');
     return;
@@ -318,6 +321,10 @@ function validateTrack(v: V, path: string, t: unknown): void {
         } else if (Math.abs(p[0]) > 1e5 || Math.abs(p[1]) > 1e5) err(v, pp, 'is more than 100 km from the origin');
       });
     }
+  } else if (t.type === 'map') {
+    if (!object(v, path, t, ['type', 'name'], ['width', 'sectors'])) return;
+    oneOf(v, join(path, 'name'), t.name, MAP_NAMES);
+    num(v, join(path, 'width'), t.width, w[0], w[1], { optional: true });
   } else {
     if (!object(v, path, t, ['type', 'image', 'length'], ['width', 'threshold', 'smoothing', 'reverse', 'start', 'sectors'])) return;
     if (str(v, join(path, 'image'), t.image, { max: 8_000_000 }) && !/^data:image\/png;base64,/.test(t.image as string)) {

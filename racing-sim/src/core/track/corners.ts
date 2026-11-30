@@ -55,3 +55,21 @@ export function nextCornerTable(n: number, corners: Corner[]): Int32Array {
   }
   return t;
 }
+
+/**
+ * Real turn numbers for corners (real-map tracks): each corner the race finds takes the number
+ * of the real turn nearest its apex, so event text says "T3" where the circuit's own map does.
+ * The real list can have turns the race doesn't count as corners (Monza's Curva Grande).
+ */
+export function nameCorners(corners: Corner[], turns: { turn: string; at: number }[] | undefined, ds: number, length: number): Corner[] {
+  if (!turns?.length) return corners;
+  return corners.map((c) => {
+    let best = turns[0], bd = Infinity;
+    for (const t of turns) {
+      let g = Math.abs(c.apex * ds - t.at);
+      g = Math.min(g, length - g);
+      if (g < bd) { bd = g; best = t; }
+    }
+    return { ...c, name: best.turn };
+  });
+}

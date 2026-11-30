@@ -156,6 +156,41 @@ describe('Phase 5 fix: a beached car retires', () => {
     expect(r.cars[1].dnf).toBe(false);
     expect(r.cars[1].finished).toBe(true);
   });
+
+  it('a car boxed in for longer than stuckAfter retires as stuck, and the race still finishes (phase F)', () => {
+    // The same box as above, with the marshals held back (clearAfterOff past the race), so the
+    // only way out is the stuck-car retirement. E2's faster run-off clearing left it untested.
+    const keep = INCIDENTS.clearAfterOff;
+    INCIDENTS.clearAfterOff = 10_000;
+    try {
+      const r = new Race({ track: track7, lanes: lanes7, entrants: identicalField(4, AVERAGE_DRIVER), laps: 2, seed: 1 });
+      while (r.t < 8) r.step();
+      const [wreck, stuckCar, wreck2] = [r.cars[0], r.cars[1], r.cars[2]];
+      const s0 = (wreck.st.s + 400) % track7.length;
+      const wall = dWall(track7);
+      for (const [c, s, d] of [[wreck, s0, wall], [stuckCar, s0 - CAR_LENGTH - 0.3, wall], [wreck2, s0 - CAR_LENGTH - 0.3, wall - 2.2]] as const) {
+        c.st.dist += s - c.st.s;
+        c.st.s = s;
+        c.st.v = 0;
+        c.st.vDelta = 0;
+        c.st.delta = d - lanes7.lineD(s);
+      }
+      r.retire(0);
+      r.retire(2);
+      const boxedAt = r.t;
+      while (!r.finished && r.t < 600) r.step();
+      expect(r.finished).toBe(true);
+      const stuck = r.events.filter((e) => e.type === 'retire' && e.cars[0] === 1);
+      expect(stuck.map((e) => e.text)).toEqual([expect.stringMatching(/is stuck at .* and retires/)]);
+      // It waits stuckAfter at rest first (a little longer: it rolls to a stop), not much more.
+      expect(stuck[0].t - boxedAt).toBeGreaterThan(INCIDENTS.stuckAfter);
+      expect(stuck[0].t - boxedAt).toBeLessThan(INCIDENTS.stuckAfter + 10);
+      expect(r.cars[1].dnf).toBe(true);
+      expect(r.events.some((e) => e.type === 'cleared')).toBe(false);
+    } finally {
+      INCIDENTS.clearAfterOff = keep;
+    }
+  });
 });
 
 describe('marshals clear wrecks', () => {

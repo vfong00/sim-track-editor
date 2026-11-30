@@ -145,8 +145,7 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   team's view of the tyres (lap times, the field's state) only exists with a pit wall, and a
   driver-only version would have to be unpicked then. Rain waits for pit stops, since it needs
   them to change tyres. The old F (pit stops) became G with tyre management in it.
-- **E2. A grab bag of fixes after E (the user's name for it).** S–M. Built 2026-11-29, in
-  review; F starts in a new session once the user is happy with E2. What landed is in the
+- **E2. A grab bag of fixes after E (the user's name for it).** S–M. **Done 2026-11-29.** What landed is in the
   handoff → "Phase E2".
   - Punctures: a chance on each trip off the road, and from deep wear (none below 90% worn,
     rising steeply to 100%, more when the tyre is hot). On the last lap the driver limps on to
@@ -162,7 +161,9 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     left and their risk-taking, is tyre management: G (the user, 2026-11-29).
 - **F. Real-map tracks.** M–L ("Real-map tracks" below, pulled into the sprint): the watch
   tracks (Monza, Yas, Laguna) from OpenStreetMap geometry, with their pit lanes where mapped,
-  so G gets a real lane. Needs the user's input before anything is sent to OSM.
+  so G gets a real lane. **Done 2026-11-30**, with Silverstone (the user's call); what landed is in
+  the handoff → "Phase F". Left open: tight corners ~30% under real speeds on every class (not
+  the width), the GT3 preset ~7% slow, width that varies along the lap.
 - **G. Pit stops, strategy and tyre management.** L
   - A pit lane (path, speed limit, boxes) from F's geometry, and stops for tyres. No refuelling:
     the user ruled no races over an hour, so no fuel stops (see the handoff → "Phase E").
@@ -220,7 +221,8 @@ track looks, phone layout, other playability.
   standing vs rolling (a rolling start should be calmer and shuffle the order less), and how
   much the reaction and launch spread moves the order before T1.
 
-**Real-map tracks (sprint phase G for the watch tracks)** M
+**Real-map tracks** M (phase F built Monza, Yas, Laguna and Silverstone; the Nordschleife and a
+Verona loop are left)
 - Build tracks from OpenStreetMap geometry instead of traced images: road ways converted to
   metres and fed in as a drawn track (true length and corner radii, no tracing blur). OSM maps
   most circuits as `highway=raceway`.
@@ -344,6 +346,8 @@ Some of this can wait for driving styles. Some of it is logic we can fix now.
   should with the best drivers.
 - Tyres per corner (the user, 2026-11-29): a temperature per tyre, and graining (a cold or
   sliding tyre tears its surface and loses grip for a while, then cleans up).
+- Width that varies along the lap (phase F: real roads do, but OSM has an outline only for Yas,
+  where it wouldn't speed up the slow corners; the sim has one width per track).
 - Tracks that are harder on tyres than others (phase E calibrates heat and wear per class and
   track, so every track uses a set in an hour at the reference pace).
 - Vehicle dynamics (from phase D, the user's point: the car decides the style). The car is a

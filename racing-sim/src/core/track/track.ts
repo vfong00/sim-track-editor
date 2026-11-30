@@ -2,6 +2,16 @@ import { hypot } from '../fmath';
 import type { Vec } from '../math';
 import { closedSpline } from './spline';
 
+/** A pit lane beside the track (real-map tracks; phase F draws it, phase G drives it). */
+export interface PitLane {
+  xs: Float64Array;
+  ys: Float64Array;
+  length: number;
+  /** Where it leaves and rejoins the track: metres along the lap and sideways offset (left +). */
+  entry: { s: number; d: number };
+  exit: { s: number; d: number };
+}
+
 /**
  * A closed track: evenly spaced centerline samples (spacing `ds`, ~1 m), signed curvature
  * (positive = left turn) and a constant width. Sample i sits at arc length s = i * ds and
@@ -20,6 +30,10 @@ export class Track {
   /** Unit left normal at each sample (average of the adjacent segments), used by the (s, d) frame. */
   readonly nx: Float64Array;
   readonly ny: Float64Array;
+  /** Real-map tracks only: the pit lane, corner names (metres from the line to the apex) and the data credit. */
+  pit?: PitLane;
+  cornerNames?: { turn: string; name?: string; at: number }[];
+  attribution?: string;
 
   constructor(points: Vec[], readonly width: number) {
     this.n = points.length;

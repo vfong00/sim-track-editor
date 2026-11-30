@@ -42,7 +42,7 @@ export function exampleTests(part: number, parts: number): void {
     if (part === 0) it('there are examples, covering every track type and event type', () => {
       const all = exampleFiles.map(readExample);
       expect(exampleFiles.length).toBeGreaterThanOrEqual(5);
-      expect(new Set(all.map((s) => s.track.type))).toEqual(new Set(['generated', 'drawn', 'png']));
+      expect(new Set(all.map((s) => s.track.type))).toEqual(new Set(['generated', 'drawn', 'png', 'map']));
       expect(new Set(all.flatMap((s) => (s.events ?? []).map((e) => e.type)))).toEqual(new Set(['grip', 'spin', 'retire', 'safety-car']));
     });
 

@@ -2,7 +2,7 @@ import { AVERAGE_DRIVER, type DriverSpec, type Entrant, racePace } from '../agen
 import { avoidSlowCar, QUEUE_SHARE, RACING_SHARE, trafficControls, type Near, useCarSize } from '../agents/controller';
 import { CLASS_GAP, type Craft, type CraftCar, type CraftChoice, newCraft, raceCraft, type CraftContext, ROOM_LEVEL } from '../agents/racecraft';
 import { CarModel, carSize, type CarSpec, DEFAULT_PHYSICS, dirtyEffects, type DriverStyle, gripUse, NEUTRAL_STYLE, NO_EFFECTS, type PhysicsParams, STANDARD_CAR } from '../physics/model';
-import { type Corner, findCorners, nextCornerTable } from '../track/corners';
+import { type Corner, findCorners, nameCorners, nextCornerTable } from '../track/corners';
 import { makeRng, type Rng } from '../rng';
 import type { Track } from '../track/track';
 import { type CarState, type Controls, newCarState, stepCar } from './car';
@@ -436,7 +436,7 @@ export class Race {
     this.physics = { ...DEFAULT_PHYSICS, ...opts.physics };
     this.gripLog.push({ t: 0, level: this.physics.gripLevel });
     // Named from the geometric line, so T-numbers don't move with the class lines (phase D).
-    this.corners = findCorners(geometricLine(track));
+    this.corners = nameCorners(findCorners(geometricLine(track)), track.cornerNames, track.ds, track.length);
     this.nextCorner = nextCornerTable(track.n, this.corners);
     const quali = opts.session === 'qualifying';
     // The field's car size: the largest preset in it (a mixed field judges every pair by the biggest).

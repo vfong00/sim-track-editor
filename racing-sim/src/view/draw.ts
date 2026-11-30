@@ -31,6 +31,9 @@ export function curvatureColor(k: number): string {
  * curvature: a debug view), the racing line (dashed), the start line and, if given, the sector
  * lines (`sectors`: lap distances where sectors 1 and 2 end).
  */
+/** Pit lane width as drawn (m): the fast lane plus the working lane, roughly. */
+const PIT_WIDTH = 10;
+
 export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line?: TrackPath, sectors: number[] = [], curvature = false): void {
   const X = (x: number) => v.ox + x * v.scale;
   const Y = (y: number) => v.oy - y * v.scale;
@@ -48,6 +51,15 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
   ctx.strokeStyle = '#1d2a1f';
   ctx.lineWidth = (t.width + 2 * RUNOFF) * v.scale;
   loop();
+  if (t.pit) {
+    // The pit lane (real-map tracks): asphalt beside the run-off, joined under the road at both ends.
+    const p = t.pit;
+    ctx.strokeStyle = '#3a3f48';
+    ctx.lineWidth = PIT_WIDTH * v.scale;
+    ctx.beginPath();
+    for (let i = 0; i < p.xs.length; i++) ctx[i ? 'lineTo' : 'moveTo'](X(p.xs[i]), Y(p.ys[i]));
+    ctx.stroke();
+  }
   ctx.strokeStyle = '#2b2f37';
   ctx.lineWidth = t.width * v.scale;
   loop();
@@ -129,6 +141,18 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
     ctx.stroke();
     ctx.fillText(`S${k + 1}`, X(a.x + ux * (ext + 4)), Y(a.y + uy * (ext + 4)));
   });
+  // Corner names (real-map tracks), outside each corner beyond the run-off.
+  if (t.cornerNames?.length) {
+    ctx.fillStyle = 'rgba(220, 225, 235, 0.75)';
+    ctx.setLineDash([]);
+    for (const c of t.cornerNames) {
+      const i = Math.round(c.at / t.ds) % t.n;
+      const out = t.curvature[i] > 0 ? -1 : 1;
+      const q = t.edge(i, out as 1 | -1);
+      const off = RUNOFF + 6;
+      ctx.fillText(c.name ? `${c.turn} ${c.name}` : c.turn, X(q.x + t.nx[i] * out * off), Y(q.y + t.ny[i] * out * off));
+    }
+  }
   ctx.restore(); // dash, font and text alignment back as they were (labels drawn later rely on it)
   const a = t.edge(0, 1), b = t.edge(0, -1);
   ctx.strokeStyle = '#fff';

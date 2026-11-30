@@ -1,4 +1,4 @@
-import { type CarPreset, CAR_PRESETS, CAR_PRESET_IDS, formatError, parseScenario, RANGES, STANDARD_CAR, type Scenario, type ScenarioError } from '../core';
+import { type CarPreset, CAR_PRESETS, CAR_PRESET_IDS, formatError, MAP_NAMES, parseScenario, RANGES, STANDARD_CAR, type Scenario, type ScenarioError, TRACK_MAPS } from '../core';
 
 /**
  * Scenario editor panel (Phase 6): a form over a draft scenario object, kept in sync with a raw
@@ -71,17 +71,21 @@ export class ScenarioEditor {
   render() {
     const s = this.draft;
     const t = s.track;
-    let track = this.row('Type', this.select(['track', 'type'], t.type, [['generated', 'Generated'], ['drawn', 'Drawn'], ['png', 'PNG image']], true));
+    let track = this.row('Type', this.select(['track', 'type'], t.type, [['generated', 'Generated'], ['drawn', 'Drawn'], ['png', 'PNG image'], ['map', 'Real map']], true));
     if (t.type === 'generated') {
       track += this.row('Seed', this.num(['track', 'seed'], t.seed, [0, 4294967295], '1'));
       track += this.row('Complexity', this.num(['track', 'complexity'], t.complexity, RANGES.complexity, '0.05', '0.6'));
     } else if (t.type === 'drawn') {
       track += `<div class="note">${t.points.length} points. Use <b>Draw track</b> in the bar to draw a new one.</div>`;
+    } else if (t.type === 'map') {
+      const m = TRACK_MAPS[t.name];
+      track += this.row('Circuit', this.select(['track', 'name'], t.name, MAP_NAMES.map((n): [string, string] => [n, TRACK_MAPS[n].title]), true));
+      track += `<div class="note">${esc(m?.attribution ?? '')}. Width left blank is the real one (${m?.width ?? '?'} m).</div>`;
     } else {
       track += `<div class="note">${t.image ? `Image: ${(t.image.length / 1024).toFixed(0)} kB` : 'No image yet'} <button data-act="png">Load PNG…</button></div>`;
       track += this.row('Length (m)', this.num(['track', 'length'], t.length, RANGES.pngLength, '1'));
     }
-    track += this.row('Width (m)', this.num(['track', 'width'], t.width, RANGES.width, '0.5', '14'));
+    track += this.row('Width (m)', this.num(['track', 'width'], t.width, RANGES.width, '0.5', t.type === 'map' ? String(TRACK_MAPS[t.name]?.width ?? 14) : '14'));
 
     const presetOpts: [string, string][] = [['', 'Custom'], ...CAR_PRESET_IDS.map((k): [string, string] => [k, CAR_PRESETS[k].label])];
     const cars = s.cars.map((c, i) => {
@@ -242,6 +246,7 @@ export class ScenarioEditor {
       const width = this.draft.track.width;
       this.draft.track = v === 'generated' ? { type: 'generated', seed: 7, width }
         : v === 'drawn' ? { type: 'drawn', points: DEFAULT_DRAWN, width }
+        : v === 'map' ? { type: 'map', name: MAP_NAMES[0] }
         : { type: 'png', image: '', length: 4000, width };
       return;
     }
