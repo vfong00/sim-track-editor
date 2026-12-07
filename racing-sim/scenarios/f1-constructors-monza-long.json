@@ -1,13 +1,14 @@
 {
   "version": 1,
   "name": "F1 constructors at Monza, 40 laps",
-  "description": "The Monza constructors race over 40 laps (about 53 minutes) on one set of tyres: long enough for the tyres to reach the cliff. Phase F (tyre management) adjudication race; seed 1.",
+  "description": "The Monza constructors race over 40 laps (about 53 minutes): long enough for strategy. Each team picks its stops and compounds (soft, medium, hard) and must use two compounds; drivers push or save their tyres within the plan. Phase G (pit stops and strategy) adjudication race; seed 1.",
   "seed": 1,
   "track": { "type": "map", "name": "monza" },
   "race": {
     "laps": 40,
     "gridOrder": "qualifying",
-    "incidentRate": 0.5
+    "incidentRate": 0.5,
+    "twoCompounds": true
   },
   "cars": [
     { "id": "meridian", "preset": "f1", "grip": 2.12, "downforce": 0.00088, "topSpeed": 96.5, "accel": 14.3 },

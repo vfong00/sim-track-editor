@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "GT3 at Laguna Seca, 40 minutes",
+  "description": "The GT3 field at Laguna Seca over 28 laps (about 40 minutes), rolling start, with pit stops: no tyre blankets and slow stops (about 12 s stationary), so stopping costs more than in F1 and saving tyres counts. A hot day on an abrasive surface: tyres wear 1.8 times as fast as usual, so a set lasts about half an hour. Phase G; seed 1.",
+  "seed": 1,
+  "track": { "type": "map", "name": "laguna" },
+  "race": {
+    "laps": 28,
+    "tyreWear": 1.8,
+    "gridOrder": "qualifying",
+    "start": "rolling"
+  },
+  "cars": [
+    {
+      "id": "gt3",
+      "preset": "gt3"
+    }
+  ],
+  "field": {
+    "count": 16,
+    "pick": "mix",
+    "car": "gt3"
+  }
+}

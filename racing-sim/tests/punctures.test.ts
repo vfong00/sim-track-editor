@@ -46,6 +46,8 @@ describe('phase E2: punctures', () => {
       const ownLap = r.cars[i].crossTimes.filter((t) => t <= e.t).length;
       if (/last lap, pushes on/.test(e.text)) {
         pushed++;
+        // On a punctured tyre it may still crash on the way (phase G races: Reyes, seed 5).
+        if (r.events.some((x) => x.type === 'crash' && x.cars[0] === i && x.t >= e.t)) continue;
         expect(r.cars[i].finished, e.text).toBe(true);
         expect(r.cars[i].dnf).toBe(false);
       } else if (/limps on, still ahead of /.test(e.text)) {

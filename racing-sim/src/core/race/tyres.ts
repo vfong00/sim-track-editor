@@ -83,6 +83,26 @@ export const TYRE = {
   planUp: 0.025,
 };
 
+/**
+ * Compounds (phase G): a stop is only worth making if a fresher, grippier tyre pays back the time
+ * in the pits, so there are three. The hard is E's tyre (an hour at the reference pace, the
+ * window 85–105 °C); the medium and the soft grip more, wear faster and work cooler: the soft sits
+ * at the top of its window at the reference pace, so pushing overheats it sooner, and it comes in
+ * sooner on an out-lap. Life is a share of TYRE.life.
+ */
+export type Compound = 'soft' | 'medium' | 'hard';
+export const COMPOUND_NAMES: Compound[] = ['soft', 'medium', 'hard'];
+export const COMPOUNDS: Record<Compound, { grip: number; life: number; lo: number; hi: number; letter: string }> = {
+  soft: { grip: 1.03, life: 0.3, lo: 75, hi: 95, letter: 'S' },
+  medium: { grip: 1.015, life: 0.58, lo: 80, hi: 100, letter: 'M' },
+  hard: { grip: 1, life: 1, lo: TYRE.lo, hi: TYRE.hi, letter: 'H' },
+};
+/**
+ * Tyre blankets by class (°C a new set goes on at): F1 has them at 70; GT3 and the MX-5 don't, so
+ * their new sets start at the track temperature and the out-lap is slow (what makes an overcut work).
+ */
+export const BLANKETS: Partial<Record<string, number>> = { f1: 70 };
+
 export const FUEL = {
   /** Mass of an hour's fuel, as a share of the empty car. */
   mass: 0.1,
@@ -171,9 +191,13 @@ export interface TyreState {
   wear: number;
   /** Minutes of fuel left (at the reference lap's engine work). */
   fuel: number;
-  /** A puncture (phase E2): the car drives on to the flag on PUNCTURE.grip, or retires. */
+  /** A puncture (phase E2): the car drives on to the flag on PUNCTURE.grip, or pits (phase G). */
   punctured?: boolean;
+  /** The compound (phase G; absent = the hard, E's tyre). */
+  compound?: Compound;
 }
+
+export const compoundOf = (t: TyreState) => COMPOUNDS[t.compound ?? 'hard'];
 
 /**
  * Punctures (phase E2, the user's rules, 2026-11-29): a chance each time a car runs off the road
@@ -198,13 +222,14 @@ export const PUNCTURE = {
 export function punctureRisk(t: TyreState): number {
   if (t.punctured || t.wear <= PUNCTURE.from) return 0;
   const w = (Math.min(1, t.wear) - PUNCTURE.from) / (1 - PUNCTURE.from);
-  return PUNCTURE.rate * w * w * (1 + Math.max(0, t.temp - TYRE.hi) / PUNCTURE.hot);
+  return PUNCTURE.rate * w * w * (1 + Math.max(0, t.temp - compoundOf(t).hi) / PUNCTURE.hot);
 }
 
-/** Grip share from the temperature window. */
-export function tempGrip(temp: number): number {
-  if (temp < TYRE.lo) return Math.max(TYRE.coldFloor, 1 - TYRE.coldLoss * (TYRE.lo - temp));
-  if (temp > TYRE.hi) return Math.max(TYRE.coldFloor, 1 - TYRE.hotLoss * (temp - TYRE.hi));
+/** Grip share from the temperature window (of the compound; default the hard, E's window). */
+export function tempGrip(temp: number, compound: Compound = 'hard'): number {
+  const { lo, hi } = COMPOUNDS[compound];
+  if (temp < lo) return Math.max(TYRE.coldFloor, 1 - TYRE.coldLoss * (lo - temp));
+  if (temp > hi) return Math.max(TYRE.coldFloor, 1 - TYRE.hotLoss * (temp - hi));
   return 1;
 }
 
@@ -215,7 +240,7 @@ export function wearGrip(wear: number): number {
   return 1 - TYRE.wearLoss * w - TYRE.cliffLoss * c * c;
 }
 
-export const tyreGrip = (t: TyreState) => tempGrip(t.temp) * wearGrip(t.wear) * (t.punctured ? PUNCTURE.grip : 1);
+export const tyreGrip = (t: TyreState) => compoundOf(t).grip * tempGrip(t.temp, t.compound) * wearGrip(t.wear) * (t.punctured ? PUNCTURE.grip : 1);
 
 /** The car's mass relative to the spec (the car with FUEL.specMinutes of fuel). */
 export const fuelMass = (fuel: number) => (1 + (FUEL.mass * fuel) / 60) / (1 + (FUEL.mass * FUEL.specMinutes) / 60);
@@ -230,9 +255,11 @@ export function stepTyres(t: TyreState, cal: TyreCalibration, trackTemp: number,
   const cool = coolRate(v);
   const ref = cal.work * TYRE.driven;
   const heat = (cal.cool * (TYRE.mid - TYRE.refTrack)) / ref;
+  const c = compoundOf(t);
   t.load += ((work - t.load) * dt) / TYRE.workTau;
-  t.temp += (heat * t.load - cool * (t.temp - trackTemp)) * dt;
-  const hot = t.temp > TYRE.hi ? 1 + TYRE.hotWear * (t.temp - TYRE.hi) : 1;
-  t.wear = Math.min(1, t.wear + (wearRate * work * hot * dt) / (ref * TYRE.life));
+  // A punctured tyre is a flat (phase G): its temperature means nothing (limping on, it ran away to 225 °C).
+  if (!t.punctured) t.temp += (heat * t.load - cool * (t.temp - trackTemp)) * dt;
+  const hot = t.temp > c.hi ? 1 + TYRE.hotWear * (t.temp - c.hi) : 1;
+  t.wear = Math.min(1, t.wear + (wearRate * work * hot * dt) / (ref * TYRE.life * c.life));
   if (cal.engine > 0) t.fuel = Math.max(0, t.fuel - (engine * dt) / (cal.engine * 60));
 }

@@ -2,12 +2,12 @@
 
 Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone). Fetch first:
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work since Phase 6
-and sprint phases A–E. What landed for each is in git history (the docs at c0417b2 have A–D in
-full: `git show c0417b2:racing-sim/docs/HANDOFF.md`); E's is still below.
+and sprint phases A–G. What landed for each is in git history (the docs at c0417b2 have A–D in
+full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E and F in the commits that ended them);
+G's is below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Phase F (real-map tracks) is built; next phase G**, pit stops, strategy and tyre management on
-F's real pit lanes. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+**Phase G (pit stops, strategy and tyre management) is built; next phase H**, rain. Phases A–J are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J the director.
@@ -57,203 +57,116 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase G (pit stops, strategy and tyre management). Read `racing-sim/docs/HANDOFF.md`
-> (sprint loop, "Phase F: what landed", "Phase E: what landed") and phase G in the sprint section of
-> `racing-sim/docs/PLAN.md` (its tyre-management rulings from the user, 2026-11-29).
+> Racing sprint, phase H (rain). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase G: what
+> landed" and its watch list) and phase H in the sprint section of `racing-sim/docs/PLAN.md`.
 >
-> Goal: stops for tyres down F's real pit lanes (`Track.pit`: the lane's polyline, where it leaves
-> and rejoins the lap; Monza, Yas, Laguna and Silverstone), a speed limit and boxes along it;
-> compounds so a stop is worth making; undercut and overcut; tyre management split the user's way
-> (~60% driver, ~20% team, ~20% either). No refuelling. A punctured car limps to the pits instead
-> of retiring.
+> Goal: rain that isn't a flat slowdown. Grip that varies across the road (the rubbered line, paint
+> and kerbs slippery in the wet, standing water in places, a dry line forming as it dries), so
+> drivers go off line and lines go more V-shaped; wet and intermediate tyres beside G's three
+> slicks, and the stop to change them on G's pit lanes (the team calls the crossover); spray that
+> makes following harder. Reuses A's surface grip layer (`gripLog`, the drying Silverstone scenario).
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: the design, how it's
-> measured (`batch` against `baselines/phase-f/`), the questions (blankets, stop times, unsafe
-> release, the safety car's cheap stop). Start the viewer (`racing-sim-dev`) when posting moments,
-> link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
+> Open with one message (sprint loop step 1) and wait for the user's go: what G left open (below),
+> the design, how it's measured (`batch` against `baselines/phase-g/` if the user saved them, else
+> `phase-f/`), and the questions (how wet tracks get and how fast they dry, the crossover lap,
+> whether a wet race needs the safety car to start). Start the viewer (`racing-sim-dev`) when
+> posting moments, link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
 >
-> Left open from F: tight corners ~30% under real speeds on every class (Yas's road outline shows
-> it isn't the width; likely low-speed grip); the GT3 preset ~7% slow at Laguna; width varies
-> along a real lap but the sim has one per track; the MX-5 T3 queue pile-up (phase I). Done: pit
-> stops and strategy in the watch races, tests, `batch`, a watch list, the full suite, H's kickoff.
+> Left open from G: two racecraft rule checks failing on lap 1 with mixed cold compounds (watch list
+> 8: the user's call whether it's a racecraft fix or the limits); GT3 undercuts never work; short
+> races nearly always plan push +1; the viewer's pit-lane drawing not yet checked by eye; F's tight
+> corners ~30% slow. Done: rain in a few scenarios, tests, `batch`, a watch list, the full suite,
+> I's kickoff.
 
-## Phase F: what landed (2026-11-30)
+## Phase G: what landed (2026-12-06)
 
-The watch tracks, and Silverstone (the user's call), on OpenStreetMap geometry instead of traced
-images, with their real pit lanes, widths where known and real turn numbers. Lengths now match the
-official ones to 0.15% (Monza 5,798 / 5,793 m, Yas 5,290 / 5,281, Laguna 3,600 / 3,602, Silverstone
-5,892 / 5,891). Every example on these four tracks uses them; Nordschleife stays a PNG trace.
+Pit stops for tyres down F's real pit lanes, three compounds, a team that plans and re-plans the
+stops, and a driver who pushes or saves within the plan. On by default in every race on a map
+track (`race.strategy: false` turns it off); a track without a pit lane gets the push levels and
+compounds but no stops. The user's rulings are in the sprint section of `docs/PLAN.md` (phase G).
 
-- **Data** (`tracks/osm/<name>.json`): Overpass answers for `way[highway=raceway]` and
-  `way[raceway]` in a box round each circuit (the user agreed what was sent, 2026-11-29), plus
-  `yas-area.json` (`area:highway` outlines; only Yas has one for the track). © OpenStreetMap
-  contributors, ODbL: the viewer shows the credit on a map track.
-- **Build** (`scripts/osm-track.ts`, config `MAPS` in it): the loop's ways in race order (all
-  `oneway`) → metres about the circuit's centre → centripetal Catmull-Rom through the nodes → 1 m
-  → the smoothest path within ±1.5 m of the mapped line (the racing-line solver on a 3 m corridor:
-  takes the kinks at nodes out without reshaping corners) → a Gaussian, σ 3 m (the corridor's path
-  still zigzags at metre scale, and the line solver turned that into a 1.8 m squiggle through
-  Yas T12 and the chicanes: the user caught it in the viewer) → scaled back to the mapped length
-  (the corridor cuts corners, 0.2–0.6% short) → rotated the way the circuit is usually drawn
-  (`rotate`; the user's call: north-up looked wrong) → begun at the start line (the old trace's,
-  carried over by fitting the trace onto the loop, 7–16 m rms). Output:
-  `src/core/track/maps/<name>.json` (points, pit lane, width, turns, hash). Rebuild after changing
-  the config; `tests/maps.test.ts` checks the stored maps are what the script builds.
-- **Scenario**: `track: { type: 'map', name, width? }`; width defaults to the map's.
-  `Track.pit` (polyline, entry and exit as s and d), `Track.cornerNames` (every real turn:
-  `{ turn, name?, at }`), `Track.attribution`. The race names its corners by the nearest real turn,
-  so events say "T3" (the user: the number alone in logs); the viewer labels "T3 Curva Grande".
-  Real turns the race doesn't count as corners (Monza T3, Silverstone T8 Woodcote) are labelled
-  too. Yas T10–T16 follow published turn guides; Silverstone T12–T13 are unnamed.
-- **Widths** (one per track; the sim has no varying width): Monza 11 m (monzanet.it: 10–12), Yas
-  13.5 (the median of its OSM outline: 13–14 m most of the lap, ~19 at T5 and T9, ~11 at T12),
-  Laguna 12 (a guess: no figure found; the FIA minimum), Silverstone 15 (OSM tags and MotoGP data).
-- **Lap times** (the pole, qualifying at the limit) and real: F1 Monza 1:16.9 (~1:19.3, real pole),
-  F1 Yas 1:23.4 (~1:22.6), F1 Silverstone 1:22.5 (~1:25.8), MX-5 Laguna 1:39.2 (record ~1:37.2),
-  GT3 Laguna 1:26.2 (IMSA GTD pole 1:20.9: the GT3 preset is ~7% slow, as it was on the trace).
-  No preset retuned (the agreed rule: only if a class is >3% off on every track).
-- **Corner speeds** (F1 Monza, km/h, sim vs real): Lesmo 1/2 193/184 (175–180), Parabolica 207
-  (215), Ascari 215–262; Roggia 99 (110–120), Rettifilo 54 (74–86). Fast corners are right; tight
-  ones are ~30% slow on every track and class (Yas T6 44, T12 54; the Corkscrew 47 for GT3). Not
-  the width: 14 m at Monza changes Rettifilo by 4 km/h, and Yas's outline shows T6 and T12 are no
-  wider than the rest. Most likely the cars' low-speed grip; not tuned (the user: judge the
-  results once the work is done).
-- **Batch** (16 seeds against `baselines/phase-e/`; new races, so compare means, not seeds):
-  Monza passes 60 → 70 (+17%), contacts 5.0 → 9.1, lead changes 4.3 → 11.4 (Alvarez and Abreu
-  swap on the straights), DNFs 0 → 0.25; Yas passes 20.9 → 17.7 (−16%, n.s.; the user: Yas is
-  known to be processional), contacts 0.6 → 3.8, lap-1 contacts 0.5 → 1.3; safety-car Yas passes
-  7.1 → 10.8, contacts 0.4 → 2.4, spins 0.2 → 1.3 (pile-ups at T6); GT3 and MX-5 Laguna level.
-  Fastest laps 1–2% slower at Monza and Yas. Saved as the end of F: `baselines/phase-f/` (if the
-  user agreed).
-- **Checks**: `tests/maps.test.ts` (lengths, closed and not crossing, no node kinks, pit lane
-  joined at both ends and beside the line, every corner a real turn in lap order, stored = built);
-  the stuck-car retirement again (`tests/safety-car.test.ts`, marshals held back). The racecraft
-  rule checks pass at their old limits on the real tracks. Before the squiggle fix three failed
-  (rear-ends 5, squeezed off 3, three-wide 1), all at the squiggling corners.
-- **From the user's rulings on F's moments**: Yas s2 T1 lap 1, Hughes squeezing Olsen: not an
-  incident (Olsen dived and got past). Monza s4's lead swapping on the straights: no different
-  from before. Monza s1 Rettifilo and Yas s2 T12 crashes: the squiggle, fixed.
-- **Open**: tight corners too slow (above); the GT3 preset; width that varies along the lap (only
-  Yas has the data, and there it wouldn't speed up the slow corners); Laguna's width is a guess;
-  the line solver still leaves a ±7 cm ripple (period 3) in the tightest corners, as the traces had.
+- **Pit lane** (`src/core/race/pit.ts`): F's lane polyline resampled to 1 m. The car leaves the
+  road where the lane clears the road edge by 1.5 m (`pIn`) and rejoins at `pOut`; Monza's lane is
+  642 m between the two, Yas 952, Laguna 1,020, Silverstone 1,133. Speed limit 80 km/h for F1, 60
+  for the rest, over 400 m round the lane point nearest the start line (`PIT.zone`; the whole lane
+  made a stop cost 37–48 s), held from 5 m before the line. Boxes 14 m apart (fewer with more
+  teams), slot 0 nearest the exit; a team is a car id shared by at most two drivers. Pit cars are
+  logged with **s = −1 − lane metres** (negative) and d = the offset toward the box: anything that
+  reads frames must skip s < 0 (`scan.ts`, `batch.ts`'s lap-1 pinches, the viewer's effects do).
+  They are out of the racing (neighbours, passes, trains, collisions). Monza's stop costs ~21.6 s
+  against staying out (29 s in the lane), Yas ~40 s in the lane, GT3 Laguna ~58 s.
+- **Stops**: stationary F1 2.4 ± 0.25 s, others 12 ± 1 (no blankets, one crew); 3% slow (+3–8 s
+  F1, +5–10 s others); the crew releases into a car coming down the lane 5% of the time (an unsafe
+  release: logged with blame, the penalty is phase I). Queueing behind a team-mate in the box
+  (double stacking). The safety car makes a stop cheap (`pitLossSC`), and teams take it.
+- **Compounds** (`COMPOUNDS` in `tyres.ts`): soft +3% grip, a third of the hard's life, window 75–95
+  °C; medium +1.5%, 58% life, 80–100 °C; hard is E's tyre (85–105 °C). F1 starts on blankets at 70 °C.
+  `race.twoCompounds: true` (F1's rule, on in the F1 long races) makes every finisher use two.
+- **Team** (`src/core/race/strategy.ts`): brute-force plans, 0–2 stops, every compound sequence,
+  push −1/0/+1 per stint, the best stint lengths; no set past 90% worn (the puncture zone) except
+  the last, which may run 2 laps past it (the user: near the flag the risk is worth it). The start
+  plan is a seeded pick among those within 2.5 s of the best, so teams differ. Once a lap the team
+  re-plans from the live tyres and calls: undercut (a car ahead within 3.5 s and our stop within 4
+  laps, if two laps on new tyres beat the gap), cover (the car behind pitted while within 4.5 s:
+  cover if its undercut works, else stay out for the overcut), the safety car's cheap stop, a
+  puncture, or worn tyres.
+- **Driver** (`Race.drive`, every second from lap 2): starts from the plan's push level and moves
+  it with what they feel: a final set they must make last → save; grip to spare → push; a rival
+  within a second → a fight-or-save draw (more likely later, for a higher place and with tyre to
+  spend: the user's rulings); the last lap → push; a tyre over its window → ease off until it is
+  back inside (hysteresis: without it drivers flipped every 5 s). Less consistent drivers misread
+  the wear (±25% sd at consistency 0). Push levels (`PUSH`): saving drives under race pace and
+  brakes earlier and gentler, pushing closes part of the margin to the qualifying limit; measured
+  by `scripts/push-levels.ts`: −2 is 1.2% slower on 75% of the wear, +2 0.3% quicker on 125%.
+  Push goes back to 0 at the flag.
+- **Punctures**: with a pit lane, a punctured car limps to its box (the user's ruling), unless
+  it's the last lap.
+- **Viewer**: cars drawn in the lane (blended across from the road over the lane's first and last
+  40 m), PIT tag and compound chip in the tower, the follow panel's Strategy row ("S12 → M28 ·
+  pushing"), pit and release events in the feed. Not checked by eye this phase: the browser pane
+  was hidden all session; a node check of the drawing math (`pose()`) found every stop smooth.
+- **Scenarios**: `f1-constructors-monza-long` (40 laps, two compounds), new
+  `f1-constructors-yas-long` (35 laps, two compounds) and `gt3-laguna-seca-long` (28 laps; tyres
+  wear 1.8× on an abrasive surface, so a set lasts half an hour and GT3 stops at all).
+- **Batch** (16 seeds against `baselines/phase-f/`, paired): short races change through compounds
+  and pushing, not stops (nobody stops in 10 laps). Lap trend flips from faster at the end
+  (−0.07 to −0.39 s, fuel) to slower (+0.15 to +0.79 s: softs wear out in 10 laps); fastest laps
+  ~1% quicker everywhere; lap-1 pinches up (Monza +21%, safety-car Yas +76%: cold tyres of three
+  compounds on the grid); stuck time up (Monza +78%, Yas +28%: partly how it's measured, a quicker
+  plan behind now includes push and compound); Monza passes −11%, Yas +20%. Long races (6 seeds):
+  ~1 stop per car everywhere (one-stoppers win), undercuts 1–1.7 a race; an undercut got ahead 5
+  times in 10 at Monza, 2 in 8 at Yas, 0 in 6 for GT3. New metrics in the baselines: stops per
+  car, lane time, undercut tries and successes, wear spread at the flag, late punctures.
+- **Checks**: `tests/pit-stops.test.ts` (the lane, the speed limit, no contact in the lane, the exit
+  line, two compounds, a puncture reaches the box, determinism, strategy off) and
+  `tests/strategy.test.ts` (the planner). Fixed on the way: `gapTo` gave NaN within 10 m of the car
+  ahead; the E2 punctures check now allows a crash on the punctured lap; view-at's seed 46 → 48.
+- **Open**: two racecraft rule checks fail (below, watch list 8); GT3 undercuts never work (the
+  team's out-lap estimate is too kind with no blankets); plans almost always pick push +1 in short
+  races; no two-stop race seen; more re-plans make a long race ~25% slower to run (46 s for Monza's
+  40 laps); the 3-lap test races' drivers flip push on softs (they overheat at +2 within ~8 s).
 
-### Watch list (end of F)
+### Watch list (end of G)
 
-Scanned at seeds 1–4 of the watch set (`npx tsx scripts/scan.ts --seeds 1-4`). Race clock.
+Race clock. Long races at seed 1.
 
-1. Monza s2, 4:30–12:28: Alvarez and Abreu swap the lead 15 times, twice on the last lap, almost
-   all on the straights. The tow on the real Monza's longer straights.
-2. Monza s1, 6:37.2, lap 5, T11 Parabolica: Bianchi and Fontaine touch, Fontaine crashes out.
-3. MX-5 s3, 6:31–6:58, lap 4, T8 Corkscrew: a 12-car pile-up, four abreast behind it. The queue
-   problem (phase I: yellows).
-4. Safety-car Yas s2, 3:11–3:15, lap 2, T6: six cars pile into a spun Hughes; s3 12:24.5 the same
-   corner. T6 is the 44 km/h chicane.
-5. GT3 s1, 0:16.4–0:18.0, lap 1, T2 Andretti Hairpin: four cars collide off the rolling start.
-6. Yas s1–s3, 0:15–0:18, lap 1, T1: three abreast every time, no contact.
+1. Monza long s1, 23:02–24:52, laps 17–18: Kowalski undercuts Nakamura, who pits a lap later and
+   comes out behind (`?scenario=f1-constructors-monza-long&seed=1`).
+2. Monza long s1, 23:50, lap 18: Alvarez's slow stop (7.3 s) drops the leader to P5; he still wins.
+3. Monza long s1, 34:56–36:45, laps 26–27: Eriksen undercuts Ito onto softs; Ito covers a lap later.
+4. Monza long s1, 44:31, lap 33: Ito's second stop, softs for softs at 51% worn, 7 laps from the end.
+5. Yas long s1, 25:50, lap 18: Alvarez's slow stop (7.2 s), keeps the lead
+   (`?scenario=f1-constructors-yas-long&seed=1`).
+6. GT3 long s1, 17:59–19:30, laps 12–13: Fontaine undercuts Hughes, Hughes covers
+   (`?scenario=gt3-laguna-seca-long&seed=1`). GT3 undercuts never got ahead in 6 seeds.
+7. GT3 long s1, 25:03, lap 17: Bianchi's slow stop, 20.8 s stationary.
+8. Racecraft checks (3-lap test races, `tests/racecraft-rules.test.ts`): Yas s1 0:15.8 Nakamura
+   squeezes Jovanovic wide, Yas s4 0:17.6 Hughes squeezes Petrov, Monza s2 0:26.2 Quinn squeezes
+   Garcia (all lap 1, the squeezer mostly on the colder, harder compound), and Monza s1 3:03
+   Kowalski on Nakamura at T1 (rule 2). Squeezed off: 4 against a limit of 1; rule 2: 1 against
+   0.45. With strategy off both pass; with equal-grip compounds other moments fail instead.
 
-## Phase E: what landed (2026-11-28)
-
-Measured against phase D at 16 seeds, paired by seed (`baselines/phase-d/`, re-saved from 651b164
-with the new metrics, and GT3 Laguna as a rolling start, the user's call: same races otherwise);
-`baselines/phase-e/` is the end of E. Contacts down
-everywhere: Monza 8.6 → 5.0 (−42%), Yas 1.9 → 0.6 (−70%), GT3 −42%, MX-5 −20% (n.s.), safety car
-−33% (n.s.); lap-1 contacts Monza −46%, Yas −71%; Monza spins −77%; DNFs Monza 0.5 → 0, Yas
-0.31 → 0.06. Passes down for F1: Monza 76 → 60 (−21%; racing passes −14%), Yas 29 → 21 (−28%,
-racing −26%), Yas lead changes 1.7 → 0.9 and swap-backs −45%; Monza swap-backs level (12 → 11.5).
-GT3, MX-5 and the safety-car race: passes level (n.s.). Stuck time up 17–28% at Laguna and in the
-safety-car race. Fastest laps 0.1–0.5 s slower (fuel, tyres just under their best); laps 0.04–0.4 s
-quicker at the end of a race than on laps 2–4 (warm-up and fuel burn beat an hour-long tyre over
-6–10 laps). Most of the drop in F1 contacts and passes is the E racecraft fixes (attackers judge a
-car braking ahead where they'll reach it; racing on when already alongside), the rest the tyres
-(tyres off, Monza had 69 passes at an earlier E build). **Yas at −28% passes is the one to watch**:
-cleaner, but fewer moves.
-
-- **Tyres** (`src/core/race/tyres.ts`): a temperature and a share of tread used per car. Grip is a
-  window (85–105 °C, 0.25%/°C under it, 0.3%/°C over) times a wear curve (5% down to 75% worn,
-  then a cliff to −15% worn out). The tyre body heats from tyre work over the last ~15 s
-  (`workTau`; heat straight from each tick swung F1 tyres 20 °C through Monza's braking zones):
-  grip used cubed times speed, plus sliding, plus the downforce lost in dirty air (a share of the
-  car's grip, so a wingless car loses none), and cools toward the track temperature, faster at
-  speed (settles in ~50 s). Calibrated per class and track from the class's clean-air lap at the
-  average driver's race pace (`tyreCalibration`, `calibrationFor`): that lap sits mid-window at
-  30 °C and uses a set in an hour (the user's ruling: an hour is the longest race to spectate, so
-  a 10-minute race fades only a little). A car alone: F1 Monza 93 °C, 17% worn in 10 laps; GT3
-  Laguna 95 °C; worn out at 60 minutes (84% grip, last lap ~2 s off), and laps get slightly
-  quicker through a 10-lap race (fuel beats wear).
-- **Styles' long-run cost**: extra tyre work by phase (`styleWork`, ±15% at a dial's extremes: a
-  late braker under braking, an aggressive throttle on the way out, a U driver through the
-  corner; a point-mass car has no slip, so this stands in for it), plus a flat spot (1% of the
-  tread) per lock-up. Over an hour (GT3 Laguna): late braking and aggressive throttle ~0.25 s a
-  lap quicker early, at the cliff by 50 minutes and ~5.5 s off at 60; early, smooth drivers 92%
-  worn at 60 and still on pace. Over 10 minutes the difference is ~0.5% of grip. D's mistake
-  costs stay as they were.
-- **Cold tyres** off a standing start (and a rolling one): 60 °C after the formation lap, ~6%
-  grip down, in the window within about two minutes. On lap 1 each car keeps the plan it started
-  with until grip falls below it: re-planning up as its own tyres warmed had the pack on
-  different speeds, and Yas lap-1 contacts tripled. The lap-1 caution wasn't reduced (the user's
-  ruling B allowed it if the trade held up; it didn't: lap 1 got worse with cold tyres first).
-- **Fuel**: minutes of running at the reference lap's engine work; an hour's fuel weighs 10% of
-  the empty car; a car spec is the car with 10 minutes on board (`FUEL.specMinutes`), so the
-  presets keep their lap times. Mass (`CarModel` `mass`) divides engine, downforce and drag per
-  kilogram; mechanical grip and top speed hold. Default fuel: the race distance plus a lap, at
-  most 60 minutes. No refuelling (the user: no races over an hour, so no fuel stops).
-- **Re-planning**: drivers re-plan when grip is 1% under the plan (at once) or 2.5% over, or the
-  mass is 1% off. Plans on part-worn tyres or with fuel aren't cached (one per car and level
-  would fill memory in a batch). A race takes ~1.5–2× as long to run as without tyres (it was
-  3.4× at 0.5% steps).
-- **Scenario**: `race.trackTemp` (°C, default 30), `race.tyreWear` (multiplier), `race.fuel`
-  (minutes). `RaceOptions.tyres: false` is the phase D car (qualifying runs that way).
-- **Viewer**: follow panel rows Tyres (temperature, blue cold / red hot, % worn, grip) and Fuel
-  (minutes); the ideal race lap is for the tyres and fuel last planned for (`Race.planLog`), the
-  style fit on new tyres. Logs: `Race.tyreLog` (every 30 ticks), `Race.planLog`.
-- **From the user's rulings on D's moments**:
-  - rule 2's overlap counts only if the defender had time to see it: alongside 0.5 s before the
-    defender braked (Monza s2 Murphy/Quinn: fair); the check is back at 0.004;
-  - a car more than ROOM_LEVEL behind isn't level in a touch, so it isn't owed room (Monza s5:
-    Kowalski three wide into T9, "a few meters behind"; the log had blamed Nakamura);
-  - the attacker must avoid the car ahead: once it brakes, a committed attacker counts its line
-    to where it's steering, not only where it is (Yas s2 Quinn into Murphy, s6 Nakamura into
-    Jovanovic);
-  - already side by side into a corner, a car races for it on its side's line instead of
-    driving the racing line shifted across (Monza s1: Hughes beside Chen into T11 planned
-    200 km/h against Chen's 276 on the line, and Fontaine ran into him);
-  - Monza ping-pong, Laurent at T8–T10, Ito and Quinn: no change (hard but fair while two wheels
-    stay on the road).
-- **GT3 Laguna** example is a rolling start (the user's call).
-- **Metrics**: swap-backs (a pass undone within 30 s), lead changes, lap trend (two quickest of
-  the last three laps against two quickest of laps 2–4; meaningless in the safety-car race).
-- **Rule checks**: `tests/tyres.test.ts` (log invariants, cold start, an hour's set, wear and
-  fuel trends, styles' wear, track temperature, dirty air); in `tests/racecraft-rules.test.ts`
-  rear-ends on a braking car (0 of 7 contacts from behind) and two wheels on the road (1, pinned:
-  Monza seed 2 lap 1 T1, Eriksen onto Hughes. Eriksen's target is away from Hughes, but braking at
-  the limit leaves no grip to steer, so his car follows the line's sweep. A car-model limit; D had
-  1 too). Kerb-spin check searches Monza seeds 1–40 (it needs one race with a kerb spin in it).
-- **Open**: the MX-5 T3 queue pile-up (s7 at D: cars stopped behind a spun car are run into at
-  35–57 km/h; the gap rule assumes the car ahead brakes, but collisions stop it faster); passes
-  set up over two corners (Laguna; PLAN → Later); calibration is per class and track, so tracks
-  don't differ in how hard they are on tyres.
-
-### Watch list (end of E)
-
-Scanned at seeds 1–4 of the four watch scenarios (10-lap races, the scenarios as saved), checked
-in the event log. Times are race clock.
-
-1. Monza s1, 0:28 to 12:34: Alvarez and Abreu swap the lead seven times, twice on the last lap
-   (11:53, 12:34). Abreu wears his tyres ~7% faster than Alvarez (−4%); the follow panel's Tyres
-   row shows the gap growing. Monza s4 has the same pair, three lead changes in laps 9–10.
-2. Yas s2, 0:14.5–0:17.5, T1 lap 1: three abreast several times and four (Kowalski, Laurent,
-   Hughes, Quinn) at 0:17.0, no contact. Yas lap-1 contacts are down 71% from D.
-3. GT3 s1, 0:19.6–0:23.9, T3 lap 1 (rolling start, tyres at 60 °C): six contacts, Chen and
-   Kowalski spin. Rolling start plus cold tyres; GT3's other three seeds have 0–1 lap-1 contacts.
-4. MX-5 s1, 0:26.5–0:29.4, T3 lap 1: Abreu spins on cold tyres, Garcia spins avoiding him, they
-   collide and both crash out; Quinn is run off beside Ueda. T3 is MX-5's spin corner (5 of 6
-   crashes in these 4 races).
-5. MX-5 s2, 2:11.6–2:12.8, T3 lap 2: Abreu spins, Bianchi hits him, then Fontaine spins and
-   Bianchi crashes out. The T3 queue problem from D (cars stopped by a collision are run into).
-6. Monza s3, 11:58.6, lap 10: Eriksen squeezes Hughes wide. The same pair and type as the pinned
-   rule-check case, late in the race.
-
-### Roster styles (with tyres)
+## Roster styles (with tyres)
 
 Unchanged from D (`roster.ts`); still provisional. Their tyre cost, measured: tread used against
 a neutral style (all dials 0.5), the same average driver alone in an F1 car for 6 laps on the
@@ -267,8 +180,8 @@ generated test track. Roughly, a set that lasts 60 minutes at 0% lasts 60/(1 + c
 
 Their lap-time gain from the style over those 6 laps is within ±0.13 s on that track (late and
 aggressive is not quicker there, and the hardest on tyres were the slowest by up to 0.13 s), so
-for now the styles cost tyres without buying much. Worth the user's look before F's tyre
-management uses them.
+for now the styles cost tyres without buying much. Phase G's tyre management uses them as they
+are (the user: roster styles stand).
 
 ## Racecraft rules (agreed with the user, F1 style)
 
@@ -336,6 +249,11 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `scenarios/` and can change freely; the checks use their own copies in
   `tests/fixtures/scenarios/`. Track images: `tests/fixtures/*.png` (Laguna and the
   Nordschleife are cleaned-up, upscaled versions of the originals).
+- **Pit stops and strategy** (phase G): the pit lane (`src/core/race/pit.ts`), the team's planner,
+  push levels and stop times (`src/core/race/strategy.ts`), compounds (`COMPOUNDS` in `tyres.ts`);
+  the race side (calls, the driver's push, the lane) is in `Race` (`decide`, `drive`, `pitStep`).
+  Logs: `Race.pitStops`, `Race.stratLog` (each plan and why), `planLog` (push). Pit cars have s < 0
+  in the frames. `scripts/push-levels.ts` re-measures `PUSH` after a tyre or pace change.
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
   the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).
 - **Batch runs** (`src/core/race/batch.ts`, CLI `batch`): one track and lane set, many seeds;

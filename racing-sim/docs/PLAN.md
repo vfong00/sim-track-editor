@@ -164,9 +164,15 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   so G gets a real lane. **Done 2026-11-30**, with Silverstone (the user's call); what landed is in
   the handoff → "Phase F". Left open: tight corners ~30% under real speeds on every class (not
   the width), the GT3 preset ~7% slow, width that varies along the lap.
-- **G. Pit stops, strategy and tyre management.** L
+- **G. Pit stops, strategy and tyre management.** L. **Done 2026-12-06.** What landed is in the
+  handoff → "Phase G". Left open: two lap-1 racecraft checks failing with mixed cold compounds
+  (the user's call), GT3 undercuts that never work, short races nearly always planned at push +1.
+  The user's rulings on the opening (2026-12-06): strategy shows in every long scenario, and short
+  races still have it as push, save and lift; drivers stay out of the puncture zone unless the
+  risk is worth it (a lap or two to go); fighting depends on the tyre budget, not only laps left
+  and position; a punctured car pits for new tyres instead of retiring.
   - A pit lane (path, speed limit, boxes) from F's geometry, and stops for tyres. No refuelling:
-    the user ruled no races over an hour, so no fuel stops (see the handoff → "Phase E").
+    the user ruled no races over an hour, so no fuel stops (phase E, in its commit's handoff).
   - Strategy: compounds (one tyre that lasts an hour gives no reason to stop), stint length,
     undercut and overcut. Fuel and wear effects tuned per class with the compounds (E's numbers
     are fine for now: the user, 2026-11-29). A first design sketch and its open questions

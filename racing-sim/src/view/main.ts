@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import {
   buildTrack, CAR_LENGTH, CAR_WIDTH, dataUrlBytes, decodeScenario, encodeScenario, FRAME_STRIDE as F, formatError, LaneSet, parseScenario,
-  LIGHTS, pngPixels, qualifyingRun, readPng, Race, type Scenario, NEUTRAL_STYLE, TYRE, ScenarioBuildError, scenarioLanes, scenarioRaceOptions, STATUS, Track, trackKey, type Vec,
+  LIGHTS, pngPixels, qualifyingRun, readPng, Race, type Scenario, NEUTRAL_STYLE, TYRE, ScenarioBuildError, COMPOUNDS, laneOfS, laneXY, pitGeometry, scenarioLanes, scenarioRaceOptions, STATUS, Track, trackKey, type Vec,
 } from '../core';
 import { ScenarioEditor } from '../editor/scenario-editor';
 import { BATTLE_MAX, BATTLE_MIN, BATTLE_NEAR, battleGroup, type CamMode, centred, clampZoom, FOLLOW_SCALE, frame as frameView, zoomAt } from './camera';
@@ -335,14 +335,54 @@ const editor = new ScenarioEditor(editorBox, {
   },
 }, urlScenario());
 
+/** Metres of pit lane over which a car is drawn moving across from the road (phase G). */
+const PIT_ENTRY_BLEND = 40;
+
 /** Interpolated pose of car i at the viewer clock, read from the state log. */
 function pose(s: Session, i: number): { p: Vec; heading: number; v: number; sPos: number; d: number; status: number } {
   const { frames, dt } = s.race;
   const k = Math.max(0, Math.min(frames.length - 2, Math.floor(s.clock / dt)));
   const u = Math.max(0, Math.min(1, (s.clock - k * dt) / dt));
-  const a = frames[k], b = frames[k + 1];
+  const a = frames[k];
+  let b = frames[k + 1];
   const L = s.track.length;
   const o = i * F;
+  // In the pit lane (phase G): s holds -1 - lane metres, d the offset toward the box.
+  if (a[o] < 0) {
+    const g = pitGeometry(s.track)!;
+    const pa = laneOfS(a[o]), pb = b[o] < 0 ? laneOfS(b[o]) : pa;
+    const p = pa + (pb - pa) * u, side = a[o + 1] + ((b[o] < 0 ? b[o + 1] : a[o + 1]) - a[o + 1]) * u;
+    const q = laneXY(g, p, side);
+    let x = q.x, y = q.y;
+    // The lane starts clear of the road edge, a few metres from where the car left the road: over
+    // the lane's first metres, draw the car moving across from its last place on the road.
+    if (p - g.pIn < PIT_ENTRY_BLEND) {
+      let j = k;
+      while (j > 0 && k - j < 600 && frames[j][o] < 0) j--;
+      if (frames[j][o] >= 0) {
+        const p0 = laneOfS(frames[j + 1][o]), into = Math.max(0, p - p0);
+        const w = Math.min(1, into / PIT_ENTRY_BLEND), e = w * w * (3 - 2 * w);
+        const r = s.track.toXY((frames[j][o] + frames[j][o + 2] * dt + into) % L, frames[j][o + 1]);
+        x = r.x + (q.x - r.x) * e;
+        y = r.y + (q.y - r.y) * e;
+      }
+    }
+    // And over its last metres, across to where the car rejoins (once that part of the race is computed).
+    if (g.pOut - p < PIT_ENTRY_BLEND) {
+      let j = k + 1;
+      while (j < frames.length - 1 && j - k < 600 && frames[j][o] < 0) j++;
+      if (frames[j][o] >= 0) {
+        const p1 = laneOfS(frames[j - 1][o]), left = Math.max(0, p1 - p);
+        const w = Math.min(1, left / PIT_ENTRY_BLEND), e = w * w * (3 - 2 * w);
+        const r = s.track.toXY((((frames[j][o] - frames[j][o + 2] * dt - left) % L) + L) % L, frames[j][o + 1]);
+        x = r.x + (x - r.x) * e;
+        y = r.y + (y - r.y) * e;
+      }
+    }
+    const sPos = (((g.sIn + ((p - g.pIn) / (g.pOut - g.pIn)) * g.between) % L) + L) % L;
+    return { p: { x, y }, heading: Math.atan2(q.dy, q.dx), v: a[o + 2] + (b[o + 2] - a[o + 2]) * u, sPos, d: 0, status: a[o + 4] };
+  }
+  if (b[o] < 0) b = a; // leaving the track for the lane this frame
   let ds = b[o] - a[o];
   if (ds < -L / 2) ds += L;
   if (ds > L / 2) ds -= L;
@@ -357,7 +397,8 @@ function pose(s: Session, i: number): { p: Vec; heading: number; v: number; sPos
     heading = Math.atan2(tng.y, tng.x) + a[o + 3];
   } else {
     // Heading from the logged motion (falls back to the track direction when nearly stopped).
-    const k0 = Math.max(0, k - 8);
+    let k0 = Math.max(0, k - 8);
+    while (k0 < k && frames[k0][o] < 0) k0++; // just out of the pit lane
     const q = s.track.toXY(frames[k0][o], frames[k0][o + 1]);
     const moved = Math.hypot(p.x - q.x, p.y - q.y);
     heading = moved > 0.5 ? Math.atan2(p.y - q.y, p.x - q.x) : Math.atan2(tng.y, tng.x);
@@ -386,7 +427,7 @@ function renderTower(s: Session, at: RaceAt, order: number[], status: number[]) 
     const c = r.cars[i];
     const out = status[i] >= STATUS.crash;
     const fin = at.finished(i);
-    const tag = out ? '' : incidentTag(status[i]) || craftTag(at.mode(i), fin);
+    const tag = (out ? '' : at.inPit(i) ? '<span class="tag pit">PIT</span>' : incidentTag(status[i]) || craftTag(at.mode(i), fin)) + compoundChip(at, i);
     return {
       cls: `tr${i === followIdx ? ' sel' : camMode === 'battle' && battle.includes(i) ? ' bt' : ''}${fin ? ' fin' : ''}${out ? ' out' : ''}`,
       i,
@@ -458,6 +499,14 @@ function scState(r: Race, t: number): 'out' | 'in' | '' {
   return st;
 }
 
+/** The compound on the car (phase G): a coloured letter; the title says how many stops it has made. */
+function compoundChip(at: RaceAt, i: number): string {
+  const c = at.compound(i);
+  if (!c) return '';
+  const n = at.stops(i);
+  return `<span class="cmp ${c}" title="${c[0].toUpperCase() + c.slice(1)} tyres${n ? `, ${n} stop${n > 1 ? 's' : ''}` : ''}">${COMPOUNDS[c].letter}</span>`;
+}
+
 /** Incident marker for the tower: off the road, spinning, stopped. */
 function incidentTag(status: number): string {
   if (status === STATUS.off) return '<span class="tag off">OFF</span>';
@@ -472,7 +521,7 @@ function craftTag(mode: string, finished: boolean): string {
   return `<span class="tag ${mode}">${mode === 'attack' ? 'ATK' : 'DEF'}</span>`;
 }
 
-const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car']);
+const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car', 'pit', 'release']);
 let feedKey = '';
 /**
  * Event feed: passes, mistakes, contact and incidents up to the viewer clock, newest first. An
@@ -542,10 +591,27 @@ function renderHud(s: Session, at: RaceAt, i: number, v: number, pos: number) {
 function tyreRows(at: RaceAt, i: number): string {
   const t = at.tyres(i);
   if (!t) return '';
-  const cls = t.temp < TYRE.lo ? 'cold' : t.temp > TYRE.hi ? 'hot' : '';
+  const cmp = at.compound(i);
+  const { lo, hi } = cmp ? COMPOUNDS[cmp] : TYRE;
+  const cls = t.temp < lo ? 'cold' : t.temp > hi ? 'hot' : '';
   const loss = (1 - t.grip) * 100;
-  return `<div class="row" title="Tyre temperature (they give all their grip from ${TYRE.lo} to ${TYRE.hi} °C), tread used (a set is worn out after about an hour of racing) and the grip they give now"><span class="lbl">Tyres</span><span><span class="ty ${cls}">${t.temp.toFixed(0)} °C</span> · ${(t.wear * 100).toFixed(0)}% worn · ${loss < 0.05 ? 'full grip' : `−${loss.toFixed(1)}% grip`}</span></div>
+  const name = cmp ? `<span class="cmp ${cmp}">${COMPOUNDS[cmp].letter}</span> ` : '';
+  const grip = Math.abs(loss) < 0.05 ? 'full grip' : loss < 0 ? `+${(-loss).toFixed(1)}% grip` : `−${loss.toFixed(1)}% grip`;
+  return `<div class="row" title="Compound, tyre temperature (they give all their grip from ${lo} to ${hi} °C), tread used and the grip they give now, against a new hard set (softer compounds grip more)"><span class="lbl">Tyres</span><span>${name}<span class="ty ${cls}">${t.temp.toFixed(0)} °C</span> · ${(t.wear * 100).toFixed(0)}% worn · ${grip}</span></div>
+    ${strategyRow(at, i)}
     <div class="row" title="Fuel left, in minutes of racing. The car gets lighter (and quicker) as it burns it."><span class="lbl">Fuel</span><span>${t.fuel.toFixed(1)} min</span></div>`;
+}
+
+/**
+ * The followed car's strategy (phase G): the team's plan from its last call (compound and laps per
+ * set) and how hard the driver is going (the push level).
+ */
+function strategyRow(at: RaceAt, i: number): string {
+  const p = at.plan(i);
+  if (!p) return '';
+  const word = ['nursing hard', 'saving', 'race pace', 'pushing', 'pushing hard'][at.push(i) + 2];
+  const sets = p.stints.map((x) => `${COMPOUNDS[x.compound].letter}${x.laps}`).join(' → ');
+  return `<div class="row" title="The team's plan from its last call: the compound and laps on each set, the first being the set on the car then. And how hard the driver is going: nursing hard, saving, race pace, pushing or pushing hard"><span class="lbl">Strategy</span><span>${sets} · ${word}${at.inPit(i) ? ' · in the pits' : ''}</span></div>`;
 }
 
 /** The followed car's latest racecraft decision (phase B), for a few seconds after it's made. */
@@ -756,6 +822,7 @@ function frame(now: number) {
       const o = followIdx * F;
       for (let kk = from; kk <= k; kk += 3) {
         const f = r.frames[kk];
+        if (f[o] < 0) continue; // in the pit lane
         const p: TracePoint = { s: f[o], v: f[o + 2] };
         if (showInputs) {
           // Acceleration over ±3 ticks of the log's speeds.

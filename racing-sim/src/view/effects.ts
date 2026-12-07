@@ -31,13 +31,15 @@ const MOMENTS: Partial<Record<RaceEvent['type'], { dur: number; marks: boolean }
   puncture: { dur: 0.6, marks: false },
 };
 
-/** A car's state at a time, interpolated from the frames. */
-function stateAt(r: Race, i: number, t: number): { s: number; d: number; v: number; status: number } | null {
+/** A car's state at a time, interpolated from the frames (null in the pit lane unless `lane`: there s holds lane metres, phase G). */
+function stateAt(r: Race, i: number, t: number, lane = false): { s: number; d: number; v: number; status: number } | null {
   const k = Math.floor(t / r.dt);
   if (k < 0 || k + 1 >= r.frames.length) return null;
   const u = t / r.dt - k;
   const a = r.frames[k], b = r.frames[k + 1], o = i * FRAME_STRIDE;
   const L = r.track.length;
+  // In the pit lane (phase G, s < 0): no track position to interpolate, only the speed.
+  if (a[o] < 0 || b[o] < 0) return !lane ? null : { s: a[o], d: a[o + 1], v: a[o + 2] + (b[o + 2] - a[o + 2]) * u, status: a[o + 4] };
   let ds = b[o] - a[o];
   if (ds < -L / 2) ds += L;
   if (ds > L / 2) ds -= L;
@@ -46,7 +48,7 @@ function stateAt(r: Race, i: number, t: number): { s: number; d: number; v: numb
 
 /** Braking strength 0–1 for the brake lights: deceleration over the last ~0.1 s of the log. */
 export function brakeAt(r: Race, i: number, t: number): number {
-  const now = stateAt(r, i, t), before = stateAt(r, i, t - 0.1);
+  const now = stateAt(r, i, t, true), before = stateAt(r, i, t - 0.1, true);
   if (!now || !before || now.status !== STATUS.run && now.status !== STATUS.off) return 0;
   const decel = (before.v - now.v) / 0.1;
   return decel < BRAKE_FROM ? 0 : Math.min(1, (decel - BRAKE_FROM) / (BRAKE_FULL - BRAKE_FROM) + 0.35);

@@ -9,7 +9,9 @@ import { type CarState, type Controls, newCarState, stepCar } from './car';
 import { type Contact, resolveCollisions } from './collide';
 import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, RUNOFF } from './lanes';
 import { DT } from './lap';
-import { engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
+import { BLANKETS, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
+import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
+import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, plans as allPlans, type Push, PUSH, pushIndex, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
 
 export interface RaceOptions {
   track: Track;
@@ -60,6 +62,13 @@ export interface RaceOptions {
    * `false`: the phase D car (fresh tyres in their window all race, no fuel).
    */
   tyres?: false | { trackTemp?: number; wear?: number; fuel?: number };
+  /**
+   * Strategy and tyre management (phase G): compounds, each team's plan, pit stops (on a track with
+   * a pit lane), the driver's push level. `twoCompounds`: a car must run two compounds (F1's rule).
+   * Off (the default here; scenarios turn it on): every car on the hard (E's tyre) at race pace, no
+   * stops, a punctured car retires.
+   */
+  strategy?: false | { twoCompounds?: boolean };
 }
 
 /** Qualifying: the flying run-up to the line (m). Within CP_BASE, so the checkpoints cover it. */
@@ -102,7 +111,7 @@ export type ScriptedEvent =
   | { lap: number; type: 'spin' | 'retire'; car: number; note?: string }
   | { lap: number; type: 'safety-car'; laps: number; note?: string };
 
-export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish';
+export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish' | 'pit' | 'release';
 
 export interface RaceEvent {
   t: number;
@@ -278,6 +287,91 @@ export interface RaceCar {
   planMass: number;
   /** Puncture draws only (phase E2). */
   punctureRng: Rng;
+  /** In the pit lane (phase G), else null; `inPit` mirrors it (the collision code reads it). */
+  pit: PitCar | null;
+  inPit: boolean;
+  /** Strategy and tyre management (phase G); null with strategy off. */
+  strat: CarStrategy | null;
+  /** The driver's push level the current plans are for (phase G, -2 nursing to +2 pushing). */
+  push: number;
+  /** Leaving the pits: holds the pit side's edge until this race distance (the exit line). */
+  exitHold: number;
+}
+
+/** A car in the pit lane (phase G). */
+export interface PitCar {
+  /** Lane metres along the pit lane, and speed. */
+  p: number;
+  v: number;
+  /** 'in': to the box; 'stop': stationary; 'out': to the exit. */
+  phase: 'in' | 'stop' | 'out';
+  box: number;
+  /** When the stationary time is up. */
+  until: number;
+  /** Race distance on entering the lane (the lane maps linearly onto the lap it bypasses). */
+  dist0: number;
+  /** Index in `Race.pitStops`. */
+  stop: number;
+  /** The crew will release the car whatever is coming down the lane (drawn at the stop). */
+  err: boolean;
+}
+
+/** A car's strategy (phase G). */
+export interface CarStrategy {
+  model: StrategyModel;
+  /** The plan from now: stints[0] is the set on the car. */
+  plan: Plan;
+  /** Compounds already run (the set on the car included). */
+  used: Compound[];
+  team: number;
+  box: number;
+  /** Lane speed caps for this car (`laneCaps`). */
+  cap: Float64Array;
+  /** Pit loss under a safety car (s). */
+  pitLossSC: number;
+  /** Boxing this lap: why, and the race distance where the lane leaves the track. */
+  boxing: string;
+  entryDist: number;
+  /** Race distance of the next decision point (once a lap, before the pit entry). */
+  nextDecision: number;
+  /** Laps completed when this set went on, its wear then, the wear at the last decision and the wear per lap seen since. */
+  stintLap: number;
+  lastWear: number;
+  lastLap: number;
+  rate: number;
+  /** How much harder on its tyres this driver is than the class reference (learned from the wear seen). */
+  factor: number;
+  /** How far off the driver reads their tyres this stint (share; less consistent drivers more). */
+  bias: number;
+  /** The current fight: rival, whether the driver chose to fight, and until when the choice holds. */
+  fight: { rival: number; fight: boolean; until: number };
+  /** No push change before this time (s). */
+  pushHold: number;
+  /** Easing off for a hot tyre: set past the window's top + 3 °C, cleared once back inside it (without the gap the driver flipped between pushing and saving every few seconds). */
+  hot: boolean;
+  stops: number;
+  rng: Rng;
+}
+
+/** A pit stop (phase G): times on the race clock, the compounds and why. */
+export interface PitStop {
+  car: number;
+  /** The lap the car pitted at the end of. */
+  lap: number;
+  tIn: number;
+  tStop: number;
+  tGo: number;
+  tOut: number;
+  from: Compound;
+  to: Compound;
+  wear: number;
+  reason: string;
+  /** Place on entering, the car ahead then and the gap to it (s). */
+  pos: number;
+  ahead: number;
+  gapAhead: number;
+  /** Place on rejoining. */
+  posOut: number;
 }
 
 export interface RaceStats {
@@ -327,7 +421,7 @@ export const FRAME_STRIDE = 5;
 export const TYRE_LOG_EVERY = 30;
 
 /** The tyre grip share and mass plans are made for, to 0.1% (a plan per tick's value would never be reused). */
-const planGrip = (g: number) => Math.min(1, Math.round(g * 1000) / 1000);
+const planGrip = (g: number) => Math.min(1.05, Math.round(g * 1000) / 1000);
 const planMass = (m: number) => Math.round(m * 1000) / 1000;
 
 const calibrations = new WeakMap<LaneSet, Map<string, TyreCalibration>>();
@@ -348,22 +442,44 @@ const planCache = new WeakMap<LaneSet, Map<string, LanePlans>>();
  * The key covers every input (rule 5): the spec, the full physics and the pace; the lane set
  * (track and racing line) is the WeakMap key. Shared by races and by scenario grid ordering.
  */
-export function lanePlansFor(lanes: LaneSet, spec: CarSpec, pace: number, physics: Partial<PhysicsParams> = {}, style?: DriverStyle, mass = 1): { model: CarModel; plans: LanePlans } {
+export function lanePlansFor(lanes: LaneSet, spec: CarSpec, pace: number, physics: Partial<PhysicsParams> = {}, style?: DriverStyle, mass = 1, brakeScale = 1): { model: CarModel; plans: LanePlans } {
   let cache = planCache.get(lanes);
   if (!cache) planCache.set(lanes, (cache = new Map()));
   const model = new CarModel(spec, physics, gripUse(spec, style), mass);
   const p = model.physics;
   const dirty = dirtyEffects(p.dirtyAir, 1);
   const make = () => new LanePlans(lanes, model, { grip: pace, drag: 1 },
-    { grip: pace, drag: 1 - p.slipstream }, { grip: pace * dirty.grip, aero: dirty.aero, drag: 1 }, brakeUseFor(style));
+    { grip: pace, drag: 1 - p.slipstream }, { grip: pace * dirty.grip, aero: dirty.aero, drag: 1 }, brakeUseFor(style) * brakeScale);
   // Plans for a car on part-worn tyres or carrying fuel (phase E) change through every race, and
   // there would be one per car and level: they aren't cached.
   if (mass !== 1) { const plans = make(); return { model: plans.model, plans }; }
-  const key = JSON.stringify([spec, p, pace, style ?? null]);
+  const key = JSON.stringify([spec, p, pace, style ?? null, brakeScale]);
   let plans = cache.get(key);
   if (!plans) cache.set(key, (plans = make()));
   return { model: plans.model, plans };
 }
+
+/** What a class's strategy model shares across cars (phase G): all but the pit loss, which depends on the box. */
+interface StrategyBase {
+  lap: number;
+  sens: number;
+  /** Wear per lap of each compound for the class reference at wear multiplier 1. */
+  wear: Record<Compound, number>;
+  outLap: Record<Compound, number>;
+  cap: Float64Array;
+  model: CarModel;
+  /** Track time the lane bypasses, at the class plan and behind the safety car (s). */
+  track: number;
+  trackSC: number;
+  vIn: number;
+}
+const strategyBases = new WeakMap<LaneSet, Map<string, StrategyBase>>();
+
+/**
+ * A driver's tyre use against the class reference, from their style (phase E's `styleWork`, a
+ * third of the time in each phase): the team's first guess, refined by the wear it sees.
+ */
+const styleFactor = (s?: DriverStyle) => (s ? 1 + (2 * STYLE_WORK * ((s.braking - 0.5) + (s.throttle - 0.5) + (0.5 - s.line))) / 3 : 1);
 
 /**
  * The race loop. Pure and deterministic: the same options give the same `frames` and
@@ -420,8 +536,21 @@ export class Race {
   /** Re-plans for tyres and fuel so far (cost check). */
   replans = 0;
   /** The tyre grip share and mass each car's plans were made for, from time t (phase E; the first entries are the start). */
-  readonly planLog: { t: number; car: number; tyre: number; mass: number }[] = [];
+  readonly planLog: { t: number; car: number; tyre: number; mass: number; push: number }[] = [];
   private readonly tyreOpts: { trackTemp: number; wear: number } | null;
+  /** Strategy on (phase G): compounds, plans, push levels; stops too where the track has a pit lane. */
+  readonly strategyOn: boolean;
+  /** The pit lane as a road (phase G), when the track has one and strategy is on. */
+  readonly pitGeom: PitGeometry | null;
+  /** Every pit stop so far (phase G), in order. */
+  readonly pitStops: PitStop[] = [];
+  /** Each car's plan from time t (phase G, for viewers): the stints from then, the reason for a change. */
+  readonly stratLog: { t: number; car: number; stints: { compound: Compound; laps: number; push: Push }[]; why: string }[] = [];
+  /** Team of each car (index into the boxes: 0 nearest the exit) and the box spacing (m). */
+  private readonly teamOf: number[] = [];
+  private readonly boxGap: number = PIT.boxGap;
+  /** Where the once-a-lap strategy decision is made (track s): before the pit entry, or at the line without a lane. */
+  private readonly decisionS: number = 0;
 
   /** Lap distance (m) at the end of each sector: [end of S1, end of S2, lap length]. */
   readonly sectorEnds: number[];
@@ -449,10 +578,32 @@ export class Race {
     this.lightsOut = quali || rolling ? 0 : LIGHTS.count * LIGHTS.every + LIGHTS.holdMin + (LIGHTS.holdMax - LIGHTS.holdMin) * this.rng.next();
     const to = quali || opts.tyres === false ? null : (opts.tyres ?? {});
     this.tyreOpts = to ? { trackTemp: to.trackTemp ?? TYRE.refTrack, wear: to.wear ?? 1 } : null;
+    this.strategyOn = !!to && !!opts.strategy;
+    this.pitGeom = this.strategyOn ? pitGeometry(track) : null;
+    if (this.strategyOn) {
+      // Teams: a car spec shared by one or two drivers is a team (a constructor); a one-make field
+      // (a spec shared by more) is a team per driver. Boxes in order of first appearance (the grid),
+      // the first nearest the exit.
+      const count = new Map<string, number>();
+      for (const e of entrants) count.set(e.car.id, (count.get(e.car.id) ?? 0) + 1);
+      const keys: string[] = [];
+      entrants.forEach((e, i) => {
+        const key = (count.get(e.car.id) ?? 0) <= 2 ? `car:${e.car.id}` : `#${i}`;
+        if (!keys.includes(key)) keys.push(key);
+        this.teamOf.push(keys.indexOf(key));
+      });
+      const g = this.pitGeom;
+      if (g) {
+        this.boxGap = Math.min(PIT.boxGap, (g.limitTo - g.limitFrom - 50) / Math.max(1, keys.length));
+        this.decisionS = (((g.sIn - PIT.approach - 300) % track.length) + track.length) % track.length;
+      }
+    }
     this.cars = entrants.map((e, idx) => {
       const lanes0 = e.lanes ?? this.lanes;
       const cal = to ? calibrationFor(lanes0, e.car, this.physics) : null;
-      const tyre: TyreState | null = cal && to ? { temp: TYRE.formation, load: 0, wear: 0, fuel: Math.min(FUEL.maxMinutes, to.fuel ?? ((this.laps + 1) * cal.lap) / 60) } : null;
+      const strat = cal && this.strategyOn ? this.newStrategy(e, idx, lanes0, cal) : null;
+      const compound: Compound | undefined = strat ? strat.plan.stints[0].compound : undefined;
+      const tyre: TyreState | null = cal && to ? { temp: TYRE.formation, load: 0, wear: 0, fuel: Math.min(FUEL.maxMinutes, to.fuel ?? ((this.laps + 1) * cal.lap) / 60), ...(compound ? { compound } : {}) } : null;
       const planTyre = tyre ? planGrip(tyreGrip(tyre)) : 1, pm = tyre ? planMass(fuelMass(tyre.fuel)) : 1;
       const { model, plans } = this.plansFor(e, 0, planTyre, pm);
       const lanes = e.lanes ?? this.lanes;
@@ -473,10 +624,16 @@ export class Race {
         tyre, tyreCal: cal, planTyre, planMass: pm,
         // Its own stream (phase E2): a puncture draw never moves the car's other random choices.
         punctureRng: makeRng(((opts.seed >>> 0) * 31 + 0x5bd1e995 + idx * 7919) >>> 0),
+        pit: null, inPit: false, strat, push: 0, exitHold: -Infinity,
       };
     });
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
-    for (const c of this.cars) if (c.tyre) this.planLog.push({ t: 0, car: c.idx, tyre: c.planTyre, mass: c.planMass });
+    for (const c of this.cars) if (c.tyre) this.planLog.push({ t: 0, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
+    for (const c of this.cars) {
+      if (!c.strat) continue;
+      c.strat.nextDecision = this.nextDistAt(c.st.dist, this.decisionS);
+      this.stratLog.push({ t: 0, car: c.idx, stints: c.strat.plan.stints.map((s) => ({ ...s })), why: 'start' });
+    }
     this.log();
     if (quali) this.emit('start', [], 'Qualifying: on a flying lap');
     if (rolling) this.emit('start', [], 'Rolling start: the field in formation');
@@ -512,15 +669,15 @@ export class Race {
    * grip and the car at `mass` (phase E). Fresh-car plans are shared across races on the lanes;
    * tyre and fuel plans aren't (one per car and level would fill the memory in a batch).
    */
-  private plansFor(e: Entrant, damage: number, tyre = 1, mass = 1): { model: CarModel; plans: LanePlans } {
+  private plansFor(e: Entrant, damage: number, tyre = 1, mass = 1, push = 0): { model: CarModel; plans: LanePlans } {
     let spec = damage > 0 ? { ...e.car, grip: e.car.grip * (1 - damage) } : e.car;
     if (tyre !== 1) spec = { ...spec, grip: spec.grip * tyre, downforce: (spec.downforce ?? 0) * tyre };
-    return lanePlansFor(e.lanes ?? this.lanes, spec, this.paceOf(e), this.physics, e.driver.style, mass);
+    return lanePlansFor(e.lanes ?? this.lanes, spec, this.paceFor(e, push), this.physics, e.driver.style, mass, PUSH.brake[pushIndex(push)]);
   }
 
-  /** New plans for a car's damage, tyres and fuel (they replace the current ones). */
+  /** New plans for a car's damage, tyres, fuel and push level (they replace the current ones). */
   private replan(c: RaceCar): void {
-    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass);
+    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass, c.push);
     c.model = model;
     c.plans = plans;
     const v = this.views[c.idx];
@@ -536,12 +693,12 @@ export class Race {
   private tyresStep(c: RaceCar, ctl: Controls): void {
     const t = c.tyre, cal = c.tyreCal, o = this.tyreOpts;
     if (!t || !cal || !o) return;
-    const st = c.st, run = c.status === 'run' && !ctl.free;
+    const st = c.st, run = c.status === 'run' && !ctl.free && !c.inPit;
     // Downforce lost in dirty air, as a share of the car's grip at this speed (a wingless car loses none).
     const aero = c.model.aero * st.v * st.v;
     const aeroLost = (1 - (ctl.effects?.aero ?? 1)) * (aero / (c.model.mu + aero));
     const cornering = st.mu > 0 && Math.abs(st.aLat) > 0.5 * st.mu;
-    const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) : 0;
+    const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) * PUSH.work[pushIndex(c.push)] : 0;
     const engine = run ? engineWork(st.aLong + c.model.cd * (ctl.effects?.drag ?? 1) * st.v * st.v, st.v) : 0;
     stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt);
     if (!run) return;
@@ -557,7 +714,7 @@ export class Race {
       c.planTyre = planGrip(g);
       c.planMass = planMass(m);
       this.replans++;
-      this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass });
+      this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: c.push });
       this.replan(c);
     }
   }
@@ -570,6 +727,76 @@ export class Race {
   /** Share of the car's grip a driver uses in this session: a margin under the limit in a race. */
   paceOf(e: Entrant): number {
     return this.opts.session === 'qualifying' ? e.driver.pace : racePace(e.driver);
+  }
+
+  /** The same at push level `push` (phase G): under race pace saving, toward the limit pushing. */
+  paceFor(e: Entrant, push: number): number {
+    return push === 0 || this.opts.session === 'qualifying' ? this.paceOf(e) : pushPace(racePace(e.driver), e.driver.pace, push);
+  }
+
+  /** The first race distance at or after `dist` where the car is at lap position `s0`. */
+  private nextDistAt(dist: number, s0: number): number {
+    const L = this.track.length;
+    return s0 + Math.ceil((dist - s0) / L - 1e-9) * L;
+  }
+
+  /** A class's strategy base (cached per lane set, spec, physics and track temperature). */
+  private strategyBase(lanes: LaneSet, spec: CarSpec, cal: TyreCalibration): StrategyBase {
+    let m = strategyBases.get(lanes);
+    if (!m) strategyBases.set(lanes, (m = new Map()));
+    const trackTemp = this.tyreOpts!.trackTemp;
+    const key = JSON.stringify([spec, this.physics, trackTemp]);
+    let b = m.get(key);
+    if (b) return b;
+    const pace = racePace(AVERAGE_DRIVER);
+    const full = lanePlansFor(lanes, spec, pace, this.physics, NEUTRAL_STYLE).plans;
+    const gw = 0.95;
+    const worn = lanePlansFor(lanes, { ...spec, grip: spec.grip * gw, downforce: (spec.downforce ?? 0) * gw }, pace, this.physics, NEUTRAL_STYLE).plans;
+    const sens = gripSensitivity(full, worn, gw);
+    const wear = {} as Record<Compound, number>;
+    for (const c of COMPOUND_NAMES) wear[c] = cal.lap / (TYRE.life * COMPOUNDS[c].life);
+    const g = this.pitGeom, L = this.track.length;
+    const cap = g ? laneCaps(g, full.model, pitLimit(spec.preset)) : new Float64Array(0);
+    b = {
+      lap: cal.lap, sens, wear, outLap: outLapLoss(cal, sens, BLANKETS[spec.preset ?? ''] ?? trackTemp, trackTemp), cap, model: full.model,
+      track: g ? trackTime(g, full, L) : 0,
+      trackSC: g ? trackTime(g, full, L, (s) => this.scSpeedAt(s)) : 0,
+      vIn: g ? full.speed(g.sIn, 0) : 0,
+    };
+    m.set(key, b);
+    return b;
+  }
+
+  /** A car's strategy at the start: its team's box and the plan it picks (phase G). */
+  private newStrategy(e: Entrant, idx: number, lanes: LaneSet, cal: TyreCalibration): CarStrategy {
+    const base = this.strategyBase(lanes, e.car, cal);
+    const g = this.pitGeom;
+    const slot = this.teamOf[idx];
+    const box = g ? boxAt(g, slot, this.boxGap) : 0;
+    const stop = stopFor(e.car.preset);
+    const lane = g ? laneTime(g, base.model, base.cap, box, base.vIn) : 0;
+    const factor = styleFactor(e.driver.style);
+    const mul = this.tyreOpts!.wear * factor;
+    const model: StrategyModel = {
+      lap: base.lap, sens: base.sens, outLap: base.outLap,
+      wear: { soft: base.wear.soft * mul, medium: base.wear.medium * mul, hard: base.wear.hard * mul },
+      pitLoss: g ? lane + stop.mean - base.track : Infinity,
+    };
+    // Its own stream: strategy draws never move the car's racing choices.
+    const rng = makeRng(((this.opts.seed >>> 0) * 131 + 0x2545f491 + idx * 104729) >>> 0);
+    const plan = pickPlan(allPlans(model, this.laps, { twoCompounds: this.twoCompounds, noStops: !g }), rng.next())
+      ?? { stints: [{ compound: 'hard' as Compound, laps: this.laps, push: 0 as Push }], time: 0 };
+    return {
+      model, plan, used: [plan.stints[0].compound], team: slot, box, cap: base.cap,
+      pitLossSC: g ? lane + stop.mean - base.trackSC : Infinity,
+      boxing: '', entryDist: NaN, nextDecision: NaN, stintLap: 0, lastWear: 0, lastLap: -1, rate: -1, factor,
+      bias: rng.normal() * 0.25 * (1 - e.driver.consistency),
+      fight: { rival: -1, fight: false, until: 0 }, pushHold: 0, hot: false, stops: 0, rng,
+    };
+  }
+
+  private get twoCompounds(): boolean {
+    return !!(this.opts.strategy && this.opts.strategy.twoCompounds);
   }
 
   get track(): Track {
@@ -598,7 +825,7 @@ export class Race {
     const me = this.cars[i];
     const out: Near[] = [];
     for (const o of this.cars) {
-      if (o === me || o.cleared) continue;
+      if (o === me || o.cleared || o.inPit) continue;
       let gap = o.st.s - me.st.s;
       if (gap >= L / 2) gap -= L;
       else if (gap < -L / 2) gap += L;
@@ -679,9 +906,14 @@ export class Race {
 
   /** Safety car target speed at race distance `dist`. */
   private scSpeed(dist: number): number {
-    this.scPlans ??= lanePlansFor(this.lanes, STANDARD_CAR, 1, this.physics).plans;
     const L = this.track.length;
-    return SAFETY_CAR.pace * this.scPlans.speed(((dist % L) + L) % L, 0);
+    return this.scSpeedAt(((dist % L) + L) % L);
+  }
+
+  /** Safety car target speed at lap position s. */
+  private scSpeedAt(s: number): number {
+    this.scPlans ??= lanePlansFor(this.lanes, STANDARD_CAR, 1, this.physics).plans;
+    return SAFETY_CAR.pace * this.scPlans.speed(s, 0);
   }
 
   /** Move the safety car one tick; pull it in on its last lap; green flag at the line. */
@@ -746,7 +978,7 @@ export class Race {
         gap = (((q[0].st.s - c.st.s) % L) + L) % L; vAhead = q[0].st.v; want = 0.5;
       }
     } else for (const o of this.cars) {
-      if (o === c || o.dnf || o.finished || o.status !== 'run' || o.offEvent >= 0 || o.st.v < 5) continue;
+      if (o === c || o.dnf || o.finished || o.inPit || o.status !== 'run' || o.offEvent >= 0 || o.st.v < 5) continue;
       const g = (((o.st.s - c.st.s) % L) + L) % L;
       if (g > 0 && g < gap) { gap = g; vAhead = o.st.v; want = SC.gap; }
     }
@@ -768,7 +1000,7 @@ export class Race {
   /** Cars in the safety-car queue, in road order. */
   private queue(): RaceCar[] {
     if (this.queueCache.tick !== this.tick) {
-      const cars = this.cars.filter((o) => !o.dnf && !o.finished && o.status === 'run' && o.offEvent < 0 && o.st.v >= 5);
+      const cars = this.cars.filter((o) => !o.dnf && !o.finished && !o.inPit && o.status === 'run' && o.offEvent < 0 && o.st.v >= 5);
       cars.sort((a, b) => b.st.dist - a.st.dist);
       this.queueCache = { tick: this.tick, cars };
     }
@@ -818,6 +1050,7 @@ export class Race {
     }
     this.formColumns();
     const ctls = this.cars.map((c, i): Controls => {
+      if (c.inPit) return { vTarget: c.st.v, deltaTarget: c.st.delta };
       if (this.t < c.startDelay || c.status === 'stopped' || c.status === 'out') return { vTarget: 0, deltaTarget: c.st.delta };
       if (c.status === 'spin' || c.status === 'crash') return { vTarget: 0, deltaTarget: c.st.delta, free: true };
       if (c.status === 'retiring') {
@@ -841,6 +1074,7 @@ export class Race {
       if (c.launch < 1 && this.t < c.startDelay + LAUNCH.time) {
         ctl.vTarget = Math.min(ctl.vTarget, c.st.v + c.launch * Math.max(0, c.model.maxDrive(c.st.v, 0)) * dt);
       }
+      this.pitLine(c, ctl);
       return ctl;
     });
     const prev = this.cars.map((c) => c.st.dist);
@@ -862,6 +1096,7 @@ export class Race {
     });
     this.cars.forEach((c, i) => {
       if (c.status === 'out') return;
+      if (c.inPit) { this.pitStep(c); return; }
       const r = this.tyreRatio(c);
       if (r !== 1) { const f = ctls[i].effects ?? NO_EFFECTS; ctls[i].effects = { ...f, grip: f.grip * r }; }
       stepCar(c.st, ctls[i], c.model, c.lanes, dt, edgeWall);
@@ -871,6 +1106,7 @@ export class Race {
     this.t += dt;
     this.tick++;
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
+    if (this.pitGeom) for (const c of this.cars) if (c.strat?.boxing && !c.inPit && !c.finished && c.st.dist >= c.strat.entryDist) this.enterPit(c);
 
     for (const hit of resolveCollisions(this.cars, this.lanes, edgeWall)) {
       const key = Math.min(hit.a, hit.b) * 1000 + Math.max(hit.a, hit.b);
@@ -901,6 +1137,17 @@ export class Race {
     }
     if (!edgeWall) this.incidents();
     this.cars.forEach((c, i) => this.timing(c, prev[i]));
+    if (this.strategyOn) {
+      for (const c of this.cars) {
+        const s = c.strat;
+        if (!s || c.dnf || c.finished) continue;
+        if (c.st.dist >= s.nextDecision) {
+          s.nextDecision += this.track.length;
+          if (!c.inPit && c.status === 'run') this.decide(c);
+        }
+        if ((this.tick + c.idx) % 60 === 0) this.drive(c);
+      }
+    }
     const order = this.log();
     this.detectPasses(order);
     if (this.tick % TRAIN_EVERY === 0) this.sampleTrains();
@@ -976,8 +1223,11 @@ export class Race {
     // rule, 2026-11-29).
     const beats = !last && c.crossings === this.laps - 2 ? this.limpBeats(c) : -1;
     const tail = last ? ': last lap, pushes on to the flag' : beats >= 0 ? `: limps on, still ahead of ${this.name(beats)} at the flag` : '';
-    const ev = this.emit('puncture', [c.idx], `${this.name(c.idx)} has a puncture ${how} ${where}${tail}`, cause);
-    if (!last && beats < 0) this.retire(c.idx, false, 'with a puncture', ev);
+    // With a pit lane (phase G, the user's ruling): limp to the box for a new set instead of retiring.
+    const pits = !last && beats < 0 && !!this.pitGeom && !!c.strat && !c.inPit;
+    const ev = this.emit('puncture', [c.idx], `${this.name(c.idx)} has a puncture ${how} ${where}${tail}${pits ? ': limps to the pits' : ''}`, cause);
+    if (pits) { c.strat!.boxing = ''; this.callStop(c, 'puncture', null); }
+    else if (!last && beats < 0) this.retire(c.idx, false, 'with a puncture', ev);
   }
 
   /**
@@ -1001,6 +1251,337 @@ export class Race {
       if (m > 0 && m < margin) { margin = m; best = j; }
     }
     return best;
+  }
+
+  // ---- Pit stops and strategy (phase G) ----
+
+  /** Approaching the pits: across to the pit side's edge and down to the lane's speed; leaving, hold the exit line. */
+  private pitLine(c: RaceCar, ctl: Controls): void {
+    const g = this.pitGeom, s = c.strat;
+    if (!g || !s) return;
+    const lim = this.lanes.lim;
+    if (s.boxing && !c.finished) {
+      const toGo = s.entryDist - c.st.dist;
+      if (toGo < PIT.approach) {
+        ctl.deltaTarget = g.sideIn * (lim - 0.5) - c.lanes.lineD(c.st.s);
+        const vIn = capAt(s.cap, g.pIn);
+        const b = 0.8 * c.model.maxBrake(c.st.v, 0);
+        ctl.vTarget = Math.min(ctl.vTarget, Math.sqrt(vIn * vIn + 2 * b * Math.max(0, toGo)));
+      }
+    }
+    if (c.st.dist < c.exitHold) ctl.deltaTarget = g.sideOut * (lim - 0.5) - c.lanes.lineD(c.st.s);
+  }
+
+  /** The team calls the car in at the end of this lap; `plan` is the plan with this stop in it (null: re-plan at the stop). */
+  private callStop(c: RaceCar, reason: string, plan: Plan | null): void {
+    const s = c.strat!, g = this.pitGeom!;
+    if (s.boxing) return;
+    s.boxing = reason;
+    s.entryDist = this.nextDistAt(c.st.dist + 1, g.sIn);
+    if (plan) {
+      s.plan = plan;
+      this.stratLog.push({ t: this.t, car: c.idx, stints: plan.stints.map((x) => ({ ...x })), why: reason });
+    }
+  }
+
+  /** The two laps after an undercut: what `me` gains on `rival` by stopping now onto `next`, the rival stopping a lap later (s). */
+  private undercutGain(me: RaceCar, rival: RaceCar, next: Compound): number {
+    const m = me.strat!.model, r = rival.strat!.model;
+    const rc = rival.tyre?.compound ?? 'hard', rw = rival.tyre?.wear ?? 0;
+    const rNext = rival.strat!.plan.stints[1]?.compound ?? next;
+    const rRate = rival.strat!.rate > 0 ? rival.strat!.rate : r.wear[rc];
+    const meA = lapAt(m, next, 0.5 * m.wear[next]) + m.outLap[next];
+    const rivalA = lapAt(r, rc, rw + 0.5 * rRate);
+    const meB = lapAt(m, next, 1.5 * m.wear[next]);
+    const rivalB = lapAt(r, rNext, 0.5 * r.wear[rNext]) + r.outLap[rNext];
+    return rivalA - meA + (rivalB - meB);
+  }
+
+  /** The once-a-lap strategy call, before the pit entry: re-plan the stints, and stop or stay out. */
+  private decide(c: RaceCar): void {
+    const s = c.strat!, t = c.tyre!, L = this.track.length;
+    const cur = t.compound ?? 'hard';
+    // The wear seen since the last call (not across a stop), and from it how hard this driver is on tyres.
+    if (s.lastLap >= 0 && c.crossings > s.lastLap) {
+      const r = (t.wear - s.lastWear) / (c.crossings - s.lastLap);
+      s.rate = s.rate < 0 ? r : 0.5 * s.rate + 0.5 * r;
+      const ref = (s.model.wear[cur] / s.factor) * PUSH.wear[pushIndex(c.push)];
+      if (ref > 0 && r > 0) {
+        const f = Math.max(0.6, Math.min(1.6, r / ref));
+        const nf = 0.7 * s.factor + 0.3 * f;
+        for (const k of COMPOUND_NAMES) s.model.wear[k] *= nf / s.factor;
+        s.factor = nf;
+      }
+    }
+    s.lastWear = t.wear;
+    s.lastLap = c.crossings;
+    const lapsToGo = this.laps - Math.max(0, c.crossings);
+    if (!this.pitGeom || lapsToGo <= STRAT.flagLaps || s.boxing) return;
+    if (t.punctured) { this.callStop(c, 'puncture', null); return; }
+    const opts = { twoCompounds: this.twoCompounds, used: s.used, current: { compound: cur, wear: t.wear } };
+    const seq = s.plan.stints.slice(1).map((x) => x.compound);
+    let list = allPlans(s.model, lapsToGo, { ...opts, sequence: seq });
+    if (!list.length) list = allPlans(s.model, lapsToGo, opts);
+    if (!list.length) { this.callStop(c, 'worn', null); return; }
+    const best = list[0];
+    const stopNow = list.find((p) => p.stints.length > 1 && p.stints[0].laps === 1) ?? null;
+    // Safety car out: a stop now costs less (the field is slow, the lane isn't).
+    if (this.sc?.phase === 'out') {
+      const all = allPlans(s.model, lapsToGo, opts);
+      const cheap = allPlans(s.model, lapsToGo, { ...opts, pitLossNow: s.pitLossSC }).find((p) => p.stints.length > 1 && p.stints[0].laps === 1);
+      const stay = all.find((p) => p.stints.length === 1 || p.stints[0].laps > 1);
+      if (cheap && (!stay || cheap.time < stay.time)) { this.callStop(c, 'safety car', cheap); return; }
+    }
+    if (best.stints.length > 1 && best.stints[0].laps === 1) { this.callStop(c, 'planned', best); return; }
+    if (stopNow && best.stints.length > 1 && lapsToGo > 3) {
+      const ord = this.order(), pos = ord.indexOf(c.idx);
+      // Undercut the car ahead: stop now, a lap before it can.
+      if (best.stints[0].laps <= STRAT.undercutWindow && pos > 0) {
+        const a = this.cars[ord[pos - 1]];
+        if (a.strat && a.tyre && !a.inPit && !a.dnf && !a.finished && a.status === 'run' && !a.strat.boxing && a.st.dist - c.st.dist < L / 2 && a.tyre.wear >= t.wear - 0.05) {
+          const gap = this.gapTo(c.idx, a.idx);
+          if (gap < STRAT.undercutGap && this.undercutGain(c, a, stopNow.stints[1].compound) > gap + 0.3) {
+            this.callStop(c, `undercut on ${this.name(a.idx)}`, stopNow);
+            return;
+          }
+        }
+      }
+      // The car behind has just stopped: cover it, or stay out for the overcut if its fresh tyres won't make up the gap.
+      if (best.stints[0].laps <= STRAT.coverWindow) {
+        const lap = s.model.lap;
+        for (let k = this.pitStops.length - 1; k >= 0; k--) {
+          const ps = this.pitStops[k];
+          if (ps.tIn < this.t - 1.3 * lap) break;
+          if (ps.ahead !== c.idx || !(ps.gapAhead < STRAT.coverGap) || ps.reason === 'puncture') continue;
+          const b = this.cars[ps.car];
+          if (!b.strat || b.dnf) continue;
+          if (this.undercutGain(b, c, ps.to) > ps.gapAhead) { this.callStop(c, `covers ${this.name(b.idx)}`, stopNow); return; }
+          break;
+        }
+      }
+    }
+    // Into the puncture zone before the stop: in now.
+    if (s.rate > 0 && t.wear + s.rate > 0.97) { this.callStop(c, 'worn', stopNow); return; }
+    const was = s.plan.stints.map((x) => `${x.compound}${x.laps}${x.push}`).join();
+    s.plan = best;
+    if (best.stints.map((x) => `${x.compound}${x.laps}${x.push}`).join() !== was && best.stints.length !== 1 + seq.length) {
+      this.stratLog.push({ t: this.t, car: c.idx, stints: best.stints.map((x) => ({ ...x })), why: 're-plan' });
+    }
+  }
+
+  /**
+   * The driver's push level (every second): the plan's, adjusted by feel (the 60%): ease off a tyre
+   * running hot; on the last set, nurse it if it won't reach the flag inside the puncture zone, push it
+   * if there's grip to spare; in a fight, a draw between fighting and saving; push on the last lap.
+   */
+  private drive(c: RaceCar): void {
+    const s = c.strat!, t = c.tyre;
+    if (!t || c.status !== 'run' || c.inPit || c.crossings < 1 || this.sc) return;
+    const stint = s.plan.stints[0];
+    const lapsToGo = this.laps - c.crossings;
+    const progress = Math.min(1, c.crossings / this.laps);
+    const final = s.plan.stints.length === 1;
+    const cur = t.compound ?? 'hard';
+    const rate = s.rate > 0 ? s.rate : s.model.wear[cur] * PUSH.wear[pushIndex(c.push)];
+    // What the driver thinks the wear will be at the end of this set (misread by `bias`).
+    const seen = t.wear * (1 + s.bias), seenRate = rate * (1 + s.bias);
+    const proj = seen + seenRate * (final ? lapsToGo : Math.max(1, stint.laps));
+    const budget = STRAT.stintCap - proj;
+    let p: number = stint.push;
+    if (final) { if (proj > STRAT.stintCap + 0.03) p -= 1; else if (budget > 0.12) p += 1; }
+    // A fight: the car within a second ahead or behind.
+    const ord = this.order(), pos = ord.indexOf(c.idx);
+    let rival = -1;
+    for (const k of [pos - 1, pos + 1]) {
+      const j = ord[k];
+      if (j === undefined) continue;
+      const o = this.cars[j];
+      if (o.dnf || o.finished || o.inPit || o.status !== 'run') continue;
+      const gap = k < pos ? this.gapTo(c.idx, j) : this.gapTo(j, c.idx);
+      if (gap < 1) { rival = j; break; }
+    }
+    if (rival < 0) s.fight.rival = -1;
+    else {
+      if (s.fight.rival !== rival || this.t > s.fight.until) {
+        // More likely to fight later, for a higher place, and with tyre to spend (the user's rulings).
+        const top = 1 - pos / Math.max(1, this.cars.length - 1);
+        const pFight = clamp01(0.2 + 0.45 * progress + 0.2 * top + 2 * budget);
+        s.fight = { rival, fight: s.rng.next() < pFight, until: this.t + 2 * s.model.lap };
+      }
+      if (s.fight.fight) p = Math.max(p, progress > 0.8 || lapsToGo <= 3 ? 2 : 1);
+    }
+    // The last lap: the risk is worth it.
+    if (lapsToGo <= 1) p = Math.max(p, rival >= 0 ? 2 : 1);
+    // A tyre running hot: ease off, whatever else.
+    const hi = compoundOf(t).hi;
+    if (t.temp > hi + 3) s.hot = true;
+    else if (t.temp < hi) s.hot = false;
+    if (t.temp > hi + 8) p = Math.min(p, -2);
+    else if (s.hot) p = Math.min(p, -1);
+    if (t.punctured) p = 0;
+    p = Math.max(-2, Math.min(2, Math.round(p)));
+    if (p !== c.push && this.t >= s.pushHold) {
+      c.push = p;
+      s.pushHold = this.t + 5;
+      this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: p });
+      this.replan(c);
+    }
+  }
+
+  /** Into the pit lane where it leaves the road (or, not across to that side in time, round again). */
+  private enterPit(c: RaceCar): void {
+    const g = this.pitGeom!, s = c.strat!;
+    if (c.status !== 'run' || c.dnf || c.finished || Math.abs(c.d - g.sideIn * this.lanes.lim) > 3) {
+      if (!c.dnf && !c.finished) s.entryDist += this.track.length;
+      else s.boxing = '';
+      return;
+    }
+    const ord = this.order(), pos = ord.indexOf(c.idx);
+    const ahead = pos > 0 ? ord[pos - 1] : -1;
+    const t = c.tyre!;
+    const stop = this.pitStops.push({
+      car: c.idx, lap: c.crossings + 1, tIn: this.t, tStop: NaN, tGo: NaN, tOut: NaN, from: t.compound ?? 'hard', to: t.compound ?? 'hard',
+      wear: t.wear, reason: s.boxing, pos: pos + 1, ahead, gapAhead: ahead >= 0 ? this.gapTo(c.idx, ahead) : NaN, posOut: 0,
+    }) - 1;
+    c.pit = { p: g.pIn, v: c.st.v, phase: 'in', box: s.box, until: 0, dist0: c.st.dist, stop, err: false };
+    c.inPit = true;
+    c.craft.mode = 'line';
+    c.craft.mistake = null;
+    c.following = -1;
+    const why = s.boxing === 'planned' ? '' : ` (${s.boxing})`;
+    this.emit('pit', [c.idx], `${this.name(c.idx)} pits from P${pos + 1}${why}`);
+  }
+
+  /** Another car of the team at the box (stationary, or still pulling away from it). */
+  private boxBusy(c: RaceCar): boolean {
+    for (const o of this.cars) {
+      if (o === c || !o.pit || o.strat?.team !== c.strat!.team) continue;
+      if (o.pit.phase === 'stop' || (o.pit.phase === 'out' && o.pit.p < o.pit.box + 6) || (o.pit.phase === 'in' && o.pit.p > c.pit!.p)) return true;
+    }
+    return false;
+  }
+
+  /** A car in the fast lane about to pass the box of `c` (within ~2.5 s), or -1: the crew waits for it. */
+  private laneTraffic(c: RaceCar): number {
+    const box = c.pit!.box;
+    for (const o of this.cars) {
+      const q = o.pit;
+      if (o === c || !q || q.phase === 'stop' || (q.phase === 'in' && q.v < 0.5 && Math.abs(q.p - q.box) < 12)) continue;
+      const gap = box - q.p;
+      if (gap > -4 && gap < 60 && (gap <= 4 || gap / Math.max(1, q.v) < 2.5)) return o.idx;
+    }
+    return -1;
+  }
+
+  /** One tick in the pit lane. */
+  private pitStep(c: RaceCar): void {
+    const g = this.pitGeom!, P = c.pit!, s = c.strat!, dt = this.dt, L = this.track.length;
+    if (P.phase === 'stop') {
+      P.v = 0;
+      if (this.t >= P.until) {
+        const into = this.laneTraffic(c);
+        if (into < 0 || P.err) {
+          P.phase = 'out';
+          this.pitStops[P.stop].tGo = this.t;
+          if (into >= 0) {
+            const ev = this.emit('release', [c.idx, into], `Unsafe release: ${this.name(c.idx)} released into ${this.name(into)}'s path`);
+            this.events[ev].blame = c.idx;
+          }
+        }
+      }
+    } else {
+      let target = capAt(s.cap, P.p);
+      let stopAt = Infinity;
+      if (P.phase === 'in') {
+        stopAt = this.boxBusy(c) ? P.box - 9 : P.box;
+        target = Math.min(target, Math.sqrt(Math.max(0, 2 * PIT.brake * (stopAt - P.p))));
+      }
+      // Keep a gap to the car ahead in the fast lane (one stopped or waiting at its box is beside it).
+      for (const o of this.cars) {
+        const q = o.pit;
+        if (o === c || !q || q.phase === 'stop' || (q.phase === 'in' && q.v < 0.5 && Math.abs(q.p - q.box) < 12)) continue;
+        const gp = q.p - P.p;
+        if (gp > 0 && gp < 80) target = Math.min(target, Math.sqrt(q.v * q.v + 2 * PIT.brake * Math.max(0, gp - PIT.queueGap)));
+      }
+      const v = P.v;
+      const a = target > v ? Math.min(c.model.maxDrive(v, 0) * 0.9, (target - v) / dt) : Math.max(-c.model.maxBrake(v, 0), (target - v) / dt);
+      P.v = Math.max(0, v + a * dt);
+      P.p += P.v * dt;
+      if (P.phase === 'in' && stopAt - P.p < 0.5 && P.v < 1.5) {
+        P.p = Math.min(P.p, stopAt);
+        P.v = 0;
+        if (stopAt === P.box) this.service(c);
+      }
+      if (P.phase === 'out' && P.p >= g.pOut) { this.exitPit(c); return; }
+    }
+    const st = c.st;
+    st.v = P.v;
+    st.dist = P.dist0 + ((P.p - g.pIn) / (g.pOut - g.pIn)) * g.between;
+    st.s = ((st.dist % L) + L) % L;
+    st.aLong = 0; st.aLat = 0; st.usage = 0; st.slide = 0; st.wall = 0;
+  }
+
+  /** The stop: stationary time drawn, the new set fitted (the plan's next compound, or the best plan from here). */
+  private service(c: RaceCar): void {
+    const P = c.pit!, s = c.strat!, t = c.tyre!, g = this.pitGeom!, L = this.track.length;
+    const preset = c.entrant.car.preset;
+    const sf = stopFor(preset);
+    let dur = Math.max(0.75 * sf.mean, sf.mean + sf.sd * s.rng.normal());
+    if (s.rng.next() < STOP.slow) { const [a, b] = preset === 'f1' ? STOP.slowF1 : STOP.slowOther; dur += a + (b - a) * s.rng.next(); }
+    P.phase = 'stop';
+    P.until = this.t + dur;
+    P.err = s.rng.next() < STOP.unsafe;
+    const stop = this.pitStops[P.stop];
+    stop.tStop = this.t;
+    const left = Math.max(1, Math.round(this.laps - (P.dist0 + g.between) / L));
+    let rest: Plan | null = null;
+    if (s.plan.stints.length > 1 && s.plan.stints[0].laps === 1 && !t.punctured) rest = { stints: s.plan.stints.slice(1), time: s.plan.time };
+    else rest = allPlans(s.model, left, { twoCompounds: this.twoCompounds, used: s.used })[0] ?? null;
+    const next: Compound = rest?.stints[0].compound ?? 'hard';
+    stop.from = t.compound ?? 'hard';
+    stop.to = next;
+    stop.wear = t.wear;
+    t.compound = next;
+    t.wear = 0;
+    t.load = 0;
+    t.temp = BLANKETS[preset ?? ''] ?? this.tyreOpts!.trackTemp;
+    t.punctured = false;
+    if (!s.used.includes(next)) s.used.push(next);
+    s.plan = rest ?? { stints: [{ compound: next, laps: left, push: 0 }], time: 0 };
+    s.boxing = '';
+    s.stops++;
+    s.rate = -1;
+    s.bias = s.rng.normal() * 0.25 * (1 - c.entrant.driver.consistency);
+    s.fight = { rival: -1, fight: false, until: 0 };
+    c.push = 0;
+    c.planTyre = planGrip(tyreGrip(t));
+    this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
+    this.replan(c);
+    this.stratLog.push({ t: this.t, car: c.idx, stints: s.plan.stints.map((x) => ({ ...x })), why: 'stop' });
+  }
+
+  /** Back onto the track where the lane meets the road's edge, holding that edge to the exit line. */
+  private exitPit(c: RaceCar): void {
+    const g = this.pitGeom!, P = c.pit!, s = c.strat!, L = this.track.length;
+    const st = c.st, dist = P.dist0 + g.between;
+    st.dist = dist;
+    st.s = ((dist % L) + L) % L;
+    st.delta = g.sideOut * (this.lanes.lim - 0.3) - c.lanes.lineD(st.s);
+    st.vDelta = 0;
+    st.acrossRoad = false;
+    st.v = P.v;
+    c.d = c.lanes.dOf(st.s, st.delta);
+    c.exitHold = dist + PIT.exitHold;
+    c.pit = null;
+    c.inPit = false;
+    c.stillSince = NaN;
+    s.lastLap = c.crossings;
+    s.lastWear = c.tyre!.wear;
+    s.nextDecision = this.nextDistAt(dist, this.decisionS);
+    const stop = this.pitStops[P.stop];
+    stop.tOut = this.t;
+    stop.posOut = this.order().indexOf(c.idx) + 1;
+    this.emit('pit', [c.idx], `${this.name(c.idx)} rejoins P${stop.posOut} on ${stop.to}s (stationary ${(stop.tGo - stop.tStop).toFixed(1)} s)`);
   }
 
   /** Spin car i now (a scenario hook, e.g. oil on the track; the checks use it). */
@@ -1060,6 +1641,7 @@ export class Race {
         }
         continue;
       }
+      if (c.inPit) continue;
       const i = c.idx;
       const excess = c.st.mu > 0 ? c.st.slide / c.st.mu : 0;
       if (c.st.slide > 0) c.lastSlideT = this.t;
@@ -1180,7 +1762,7 @@ export class Race {
   private clearBehind(me: RaceCar): boolean {
     const L = this.track.length;
     for (const o of this.cars) {
-      if (o === me || o.dnf || o.status !== 'run' || o.st.v < 5) continue;
+      if (o === me || o.dnf || o.inPit || o.status !== 'run' || o.st.v < 5) continue;
       let gap = me.st.s - o.st.s;
       if (gap < 0) gap += L;
       if (gap > 0 && gap < 200 && gap / o.st.v < 3 && Math.abs(o.d - me.d) < 6) return false;
@@ -1205,6 +1787,8 @@ export class Race {
         const key = a * 1000 + b;
         const rec = this.pairAhead.get(key);
         if (!rec) { this.pairAhead.set(key, { ahead: diff >= 0 ? a : b, since: this.t, confirmed: diff >= 0 ? a : b }); continue; }
+        // Places changing through a stop aren't passes (phase G): the order is taken as it stands.
+        if (A.inPit || B.inPit) { rec.ahead = rec.confirmed = diff >= 0 ? a : b; rec.since = this.t; continue; }
         // Who is ahead only changes once a car is clear by a car length: nose swaps while
         // side by side aren't passes.
         if (Math.abs(diff) < HIT_LEN) continue;
@@ -1238,6 +1822,7 @@ export class Race {
     const order = this.order();
     for (let p = 1; p < order.length; p++) {
       if (this.cars[order[p]].dnf) break;
+      if (this.cars[order[p]].inPit || this.cars[order[p - 1]].inPit) continue;
       const g = this.gapTo(order[p], order[p - 1]);
       if (!Number.isFinite(g)) continue;
       this.trainSamples++;
@@ -1249,7 +1834,7 @@ export class Race {
 
   /** Class traffic: each running car's nearest car ahead on the road, if much slower and within 1 s. */
   private sampleTraffic(): void {
-    const racing = (c: RaceCar) => !c.dnf && !c.finished && !c.cleared && c.status === 'run';
+    const racing = (c: RaceCar) => !c.dnf && !c.finished && !c.cleared && !c.inPit && c.status === 'run';
     for (const me of this.cars) {
       if (!racing(me) || me.st.v < 10) continue;
       let ahead: Near | null = null;
@@ -1291,6 +1876,12 @@ export class Race {
         if (k >= this.laps || this.leaderFinished) {
           c.finished = true;
           c.finishTime = tc;
+          // Past the flag: no more pushing (phase G; drive() stops at the flag).
+          if (c.push !== 0) {
+            c.push = 0;
+            this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
+            this.replan(c);
+          }
           c.finishLaps = k;
           if (this.opts.session === 'qualifying') this.emit('finish', [c.idx], `Chequered flag for ${c.entrant.driver.name}`);
           else if (!this.leaderFinished) this.emit('finish', [c.idx], `${c.entrant.driver.name} wins!`);
@@ -1343,7 +1934,13 @@ export class Race {
     const tNow = a.finished ? a.finishTime : this.t;
     const u = (dist - CP_BASE) / CP;
     const k = Math.floor(u);
-    if (k < 0 || k + 1 >= b.cp.length) return NaN;
+    if (k < 0 || k >= b.cp.length) return NaN;
+    if (k + 1 >= b.cp.length) {
+      // b is less than a checkpoint further on: interpolate from its checkpoint to where it is now.
+      const from = CP_BASE + k * CP, run = b.st.dist - from;
+      if (b.finished || !(run > 0) || dist < from) return NaN;
+      return tNow - (b.cp[k] + ((this.t - b.cp[k]) * (dist - from)) / run);
+    }
     const tb = b.cp[k] + (b.cp[k + 1] - b.cp[k]) * (u - k);
     return tNow - tb;
   }
@@ -1352,6 +1949,16 @@ export class Race {
     const f = new Float32Array(this.cars.length * FRAME_STRIDE);
     this.cars.forEach((c, i) => {
       const k = i * FRAME_STRIDE;
+      if (c.pit) {
+        // In the pit lane (phase G): s = -1 - lane metres, d = offset toward the box lane.
+        const P = c.pit, near = P.phase === 'stop' ? 1 : Math.max(0, 1 - Math.abs(P.p - P.box) / 25);
+        f[k] = pitS(P.p);
+        f[k + 1] = this.pitGeom!.sideIn * PIT.boxSide * near;
+        f[k + 2] = P.v;
+        f[k + 3] = 0;
+        f[k + 4] = STATUS.run;
+        return;
+      }
       f[k] = c.st.s;
       f[k + 1] = c.d;
       f[k + 2] = c.st.v;

@@ -91,6 +91,15 @@ export interface RunResult {
   wornPunctures?: number;
   /** Lead changes. */
   leadChanges?: number;
+  /** Pit stops (phase G): per car, and mean time in the pit lane (s; 0 with none: NaN would break the baselines' JSON). See `pitStats`. */
+  stops?: number;
+  pitLane?: number;
+  /** Undercut tries (stops called on a car within reach ahead) and the share that got ahead (0 with none). */
+  undercuts?: number;
+  undercutWins?: number;
+  /** Spread (sd) of the finishers' tyre wear at the flag; punctures in the last two laps. */
+  flagWearSd?: number;
+  latePunctures?: number;
   /**
    * Lap-time trend (phase E, tyres and fuel): each finisher's two quickest of its last three laps
    * less its two quickest of laps 2–4 (s, so one lap behind the safety car or off doesn't count),
@@ -156,6 +165,7 @@ export function runOne(options: RaceOptions): RunResult {
     punctures: race.events.filter((e) => e.type === 'puncture').length,
     wornPunctures: race.events.filter((e) => e.type === 'puncture' && / on worn tyres /.test(e.text)).length,
     leadChanges: race.events.filter((e) => e.type === 'pass' && /^P1 /.test(e.text)).length,
+    ...pitStats(race),
     lapTrend: lapTrend(race),
     chaos: moved / n / randomShuffle(n),
     time: race.t,
@@ -215,6 +225,43 @@ export function summarize(runs: RunResult[], ms = 0): BatchSummary {
   };
 }
 
+/**
+ * Pit stop numbers of a race (phase G), from the log. An undercut try is a stop called "undercut on
+ * <target>"; it wins if the car is ahead of its target at the first checkpoint both pass after the target's
+ * own next stop (or at the flag if the target doesn't stop again). Late punctures: in the leader's
+ * last two laps.
+ */
+export function pitStats(r: Race): Pick<RunResult, 'stops' | 'pitLane' | 'undercuts' | 'undercutWins' | 'flagWearSd' | 'latePunctures'> {
+  const n = r.cars.length, ps = r.pitStops;
+  const lane = ps.filter((p) => p.tOut > 0).map((p) => p.tOut - p.tIn);
+  let tries = 0, wins = 0;
+  for (const p of ps) {
+    const m = /^undercut on (.+)$/.exec(p.reason);
+    const target = m ? r.cars.findIndex((c) => r.name(c.idx) === m[1]) : -1;
+    if (target < 0) continue;
+    const a = r.cars[p.car], b = r.cars[target];
+    if (a.dnf || b.dnf) continue;
+    tries++;
+    const next = ps.find((q) => q.car === target && q.tIn > p.tIn);
+    if (!next) { if (r.order().indexOf(p.car) < r.order().indexOf(target)) wins++; continue; }
+    const after = Math.max(next.tOut, p.tOut);
+    const k = b.cp.findIndex((t) => t > after);
+    if (k >= 0 && k < a.cp.length && a.cp[k] < b.cp[k]) wins++;
+  }
+  const last = r.tyreLog[r.tyreLog.length - 1];
+  const wear = last ? r.cars.filter((c) => !c.dnf).map((c) => last[c.idx * 4 + 1]) : [];
+  const m = wear.reduce((x, y) => x + y, 0) / Math.max(1, wear.length);
+  const sd = wear.length > 1 ? Math.sqrt(wear.reduce((x, w) => x + (w - m) * (w - m), 0) / (wear.length - 1)) : 0;
+  return {
+    stops: ps.length / n,
+    pitLane: lane.length ? lane.reduce((x, y) => x + y, 0) / lane.length : 0,
+    undercuts: tries,
+    undercutWins: tries ? wins / tries : 0,
+    flagWearSd: sd,
+    latePunctures: r.events.filter((e) => e.type === 'puncture' && e.lap >= r.laps - 1).length,
+  };
+}
+
 /** A pass undone within this long (s) counts as a swap-back. */
 export const SWAP_BACK = 30;
 /** Passes undone by the car passed within SWAP_BACK s (B passes A, then A passes B). */
@@ -258,10 +305,12 @@ export function lap1Pinches(r: Race): number {
   for (let k = W; k < end; k++) {
     for (let b = 0; b < n; b++) {
       const B = at(k, b), B0 = at(k - W, b);
+      if (B.s < 0 || B0.s < 0) continue; // in the pit lane (phase G)
       if (B.status !== STATUS.run || (B.v - B0.v) / (W * r.dt) > -8) continue;
       for (let a = 0; a < n; a++) {
         if (a === b) continue;
         const A = at(k, a), dd = A.d - B.d;
+        if (A.s < 0 || at(k - W, a).s < 0) continue;
         if (A.status !== STATUS.run || A.v < 10 || Math.abs(gap(B, A)) >= HIT_LEN + 2 || Math.abs(dd) < 1.2 || Math.abs(dd) > 4.5) continue;
         const onRoad = Math.sign(dd) * (B.d - B0.d), A0 = at(k - W, a);
         if (onRoad <= 0.3 || Math.abs(dd) >= 3.0 || -Math.sign(dd) * (A.d - A0.d) >= onRoad) continue;

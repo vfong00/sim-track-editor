@@ -106,10 +106,10 @@ function scan(name: string, seed: number, laps?: number): Moment[] {
     const f = r.frames[k], t = k * r.dt;
     let best: number[] = [];
     for (let i = 0; i < n; i++) {
-      if (f[i * FRAME_STRIDE + 4] >= STATUS.spin) continue;
+      if (f[i * FRAME_STRIDE + 4] >= STATUS.spin || f[i * FRAME_STRIDE] < 0) continue; // spun, or in the pit lane (phase G)
       const group = [i];
       for (let j = 0; j < n; j++) {
-        if (j === i || f[j * FRAME_STRIDE + 4] >= STATUS.spin) continue;
+        if (j === i || f[j * FRAME_STRIDE + 4] >= STATUS.spin || f[j * FRAME_STRIDE] < 0) continue;
         let ds = f[j * FRAME_STRIDE] - f[i * FRAME_STRIDE];
         if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L;
         // j overlaps i, and every car already in the group.

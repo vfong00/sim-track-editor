@@ -22,6 +22,8 @@ interface Body {
   fixed?: boolean;
   /** Cleared away by marshals: no longer there to hit. */
   cleared?: boolean;
+  /** In the pit lane (phase G): off the track. */
+  inPit?: boolean;
   /** The lanes its st.delta is measured from (phase D: each car its own line); absent = the race's. */
   lanes?: LaneSet;
 }
@@ -47,7 +49,7 @@ export function resolveCollisions(cars: Body[], lanes: LaneSet, edgeWall = false
     for (let i = 0; i < cars.length; i++) {
       for (let j = i + 1; j < cars.length; j++) {
         const A = cars[i], B = cars[j];
-        if (A.cleared || B.cleared) continue;
+        if (A.cleared || B.cleared || A.inPit || B.inPit) continue;
         let ds = B.st.s - A.st.s;
         if (ds >= L / 2) ds -= L;
         else if (ds < -L / 2) ds += L;

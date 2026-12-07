@@ -129,6 +129,10 @@ export interface Scenario {
     tyreWear?: number;
     /** Fuel at the start, minutes of running (default the race distance plus a lap; at most 60). */
     fuel?: number;
+    /** Strategy (phase G, default true): compounds, team plans, pit stops where the track has a pit lane, tyre management. */
+    strategy?: boolean;
+    /** Every car must run two compounds (F1's rule; default false). */
+    twoCompounds?: boolean;
   };
   physics?: { gripLevel?: number; slipstream?: number; dirtyAir?: number };
   cars: CarEntry[];
@@ -364,12 +368,14 @@ export function validateScenario(x: unknown): ScenarioError[] {
   validateTrack(v, 'track', x.track);
 
   let laps = Infinity;
-  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar', 'trackTemp', 'tyreWear', 'fuel'])) {
+  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar', 'trackTemp', 'tyreWear', 'fuel', 'strategy', 'twoCompounds'])) {
     const r = x.race;
     if (num(v, 'race.laps', r.laps, RANGES.laps[0], RANGES.laps[1], { int: true })) laps = r.laps as number;
     oneOf(v, 'race.start', r.start, ['grid', 'rolling'], true);
     oneOf(v, 'race.gridOrder', r.gridOrder, ['as-listed', 'qualifying', 'rating', 'reverse-rating', 'random'], true);
     bool(v, 'race.incidents', r.incidents);
+    bool(v, 'race.strategy', r.strategy);
+    bool(v, 'race.twoCompounds', r.twoCompounds);
     num(v, 'race.incidentRate', r.incidentRate, RANGES.incidentRate[0], RANGES.incidentRate[1], { optional: true });
     oneOf(v, 'race.safetyCar', r.safetyCar, ['off', 'auto'], true);
     for (const k of ['trackTemp', 'tyreWear', 'fuel'] as const) num(v, `race.${k}`, r[k], RANGES[k][0], RANGES[k][1], { optional: true });

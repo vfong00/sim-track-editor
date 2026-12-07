@@ -1,4 +1,4 @@
-import { type DecisionLog, type DriverStyle, FRAME_STRIDE, lanePlansFor, type LanePlans, MODE, type Race, STATUS, TYRE_LOG_EVERY } from '../core';
+import { type Compound, type DecisionLog, type DriverStyle, FRAME_STRIDE, lanePlansFor, type LanePlans, MODE, PUSH, pushIndex, type Race, STATUS, TYRE_LOG_EVERY } from '../core';
 
 /**
  * Plans for part-worn tyres and fuel aren't cached in core (phase E), and the viewer asks for the
@@ -116,8 +116,8 @@ export class RaceAt {
   }
 
   /** The tyre grip share and mass car i's plans were made for at this time (1, 1 with tyres off). */
-  planLevels(i: number): { tyre: number; mass: number } {
-    let p = { tyre: 1, mass: 1 };
+  planLevels(i: number): { tyre: number; mass: number; push?: number } {
+    let p: { tyre: number; mass: number; push?: number } = { tyre: 1, mass: 1 };
     for (const e of this.r.planLog) if (e.car === i && e.t <= this.t) p = e;
     return p;
   }
@@ -130,22 +130,54 @@ export class RaceAt {
     const e = this.r.cars[i].entrant;
     const dmg = this.damage(i);
     let spec = dmg > 0 ? { ...e.car, grip: e.car.grip * (1 - dmg) } : e.car;
-    const { tyre, mass } = fresh ? { tyre: 1, mass: 1 } : this.planLevels(i);
+    const { tyre, mass, push = 0 } = fresh ? { tyre: 1, mass: 1, push: 0 } : this.planLevels(i);
     if (tyre !== 1) spec = { ...spec, grip: spec.grip * tyre, downforce: (spec.downforce ?? 0) * tyre };
     const physics = { ...this.r.physics, gripLevel: this.gripLevel };
     const st = style ?? e.driver.style;
-    if (mass === 1) return lanePlansFor(this.r.cars[i].lanes, spec, this.r.paceOf(e), physics, st).plans;
+    const pace = this.r.paceFor(e, push), brake = PUSH.brake[pushIndex(push)];
+    if (mass === 1) return lanePlansFor(this.r.cars[i].lanes, spec, pace, physics, st, 1, brake).plans;
     const lanes = this.r.cars[i].lanes;
     let tyrePlans = tyrePlanSets.get(lanes);
     if (!tyrePlans) tyrePlanSets.set(lanes, (tyrePlans = new Map()));
-    const key = JSON.stringify([spec, mass, physics, st ?? null, this.r.paceOf(e)]);
+    const key = JSON.stringify([spec, mass, physics, st ?? null, pace, brake]);
     let p = tyrePlans.get(key);
     if (!p) {
-      p = lanePlansFor(lanes, spec, this.r.paceOf(e), physics, st, mass).plans;
+      p = lanePlansFor(lanes, spec, pace, physics, st, mass, brake).plans;
       tyrePlans.set(key, p);
       if (tyrePlans.size > TYRE_PLANS_KEPT) tyrePlans.delete(tyrePlans.keys().next().value!);
     } else { tyrePlans.delete(key); tyrePlans.set(key, p); }
     return p;
+  }
+
+  /** Car i is in the pit lane (phase G): between entering the lane and rejoining. */
+  inPit(i: number): boolean {
+    for (const p of this.r.pitStops) if (p.car === i && p.tIn <= this.t && (!(p.tOut <= this.t))) return true;
+    return false;
+  }
+
+  /** Car i's compound now (phase G; null with strategy off) and the stops it has made. */
+  compound(i: number): Compound | null {
+    const start = this.r.stratLog.find((e) => e.car === i && e.why === 'start');
+    if (!start) return null;
+    let c = start.stints[0].compound;
+    for (const p of this.r.pitStops) if (p.car === i && p.tStop <= this.t) c = p.to;
+    return c;
+  }
+
+  stops(i: number): number {
+    return this.r.pitStops.filter((p) => p.car === i && p.tStop <= this.t).length;
+  }
+
+  /** Car i's plan as it stood (phase G): the stints from then on, and when that plan was made. */
+  plan(i: number): { t: number; stints: { compound: Compound; laps: number; push: number }[]; why: string } | null {
+    let out = null;
+    for (const e of this.r.stratLog) { if (e.t > this.t) break; if (e.car === i) out = e; }
+    return out;
+  }
+
+  /** Car i's push level now (phase G: -2 nursing to +2 pushing). */
+  push(i: number): number {
+    return this.planLevels(i).push ?? 0;
   }
 
   /** Checkpoints car i had passed by now (index of the last one, -1 = none). */
