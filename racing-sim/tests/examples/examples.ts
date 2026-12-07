@@ -10,8 +10,17 @@ import { decodeDataUrl } from '../../src/cli/png-node';
  * in one file they ran one after another and were the longest file by far.
  */
 const DIR = fileURLToPath(new URL('../../scenarios/', import.meta.url));
-export const exampleFiles = readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
-const readExample = (f: string) => JSON.parse(readFileSync(DIR + f, 'utf8')) as Scenario;
+const FIXTURES = fileURLToPath(new URL('../fixtures/scenarios/', import.meta.url));
+/**
+ * Examples taken out of the viewer's list (the user's cleanup, F2, 2026-11-30), kept as fixtures
+ * so they still run here and the coverage below still holds: the drawn and generated tracks and
+ * the spin, retire and grip events live only in these now.
+ */
+const RETIRED = ['drawn-circuit-failures.json', 'drying-silverstone.json', 'f1-constructors-monza-long.json', 'f1-spec-silverstone.json',
+  'gt3-laguna-seca-rolling.json', 'lab-equal-field.json', 'multiclass-silverstone.json'];
+export const exampleFiles = [...readdirSync(DIR).filter((f) => f.endsWith('.json')).sort(), ...RETIRED.map((f) => `retired/${f}`)];
+const pathOf = (f: string) => (f.startsWith('retired/') ? FIXTURES + f.slice(8) : DIR + f);
+const readExample = (f: string) => JSON.parse(readFileSync(pathOf(f), 'utf8')) as Scenario;
 const imageOf = (s: Scenario) => (s.track.type === 'png' ? decodeDataUrl(s.track.image) : undefined);
 const run = (s: Scenario) => new Race(loadScenario(s, imageOf(s)).options).run();
 
@@ -48,7 +57,7 @@ export function exampleTests(part: number, parts: number): void {
 
     it.each(exampleFiles.filter((_, k) => k % parts === part))('%s validates and runs to completion', (f) => {
       const s = readExample(f);
-      const res = parseScenario(readFileSync(DIR + f, 'utf8'));
+      const res = parseScenario(readFileSync(pathOf(f), 'utf8'));
       expect(res.ok ? [] : res.errors.map(formatError)).toEqual([]);
       const r = run(s);
       expect(r.finished).toBe(true);

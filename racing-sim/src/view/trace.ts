@@ -1,3 +1,4 @@
+import { fromUnit, speedUnit, toUnit, unitLabel } from './units';
 import type { CarModel } from '../core';
 
 /** One point of the trace: distance into the lap, speed, and (if shown) pedal shares 0–1. */
@@ -49,14 +50,15 @@ export function drawSpeedTrace(
   ctx.fillStyle = '#777';
   ctx.strokeStyle = '#22262d';
   ctx.lineWidth = 1;
-  for (let kmh = 0; kmh <= vmax * 3.6; kmh += 50) {
+  const step = speedUnit() === 'mph' ? 25 : 50;
+  for (let u = 0; u <= toUnit(vmax); u += step) {
     ctx.beginPath();
-    ctx.moveTo(padL, Y(kmh / 3.6));
-    ctx.lineTo(w - padR, Y(kmh / 3.6));
+    ctx.moveTo(padL, Y(fromUnit(u)));
+    ctx.lineTo(w - padR, Y(fromUnit(u)));
     ctx.stroke();
-    ctx.fillText(`${kmh}`, 6 * dpr, Y(kmh / 3.6) + 3 * dpr);
+    ctx.fillText(`${u}`, 6 * dpr, Y(fromUnit(u)) + 3 * dpr);
   }
-  ctx.fillText(`km/h vs distance · grey = solver plan, colour = this lap${inputs ? ' · green = throttle, red = brake' : ''}`, padL, h - 4 * dpr);
+  ctx.fillText(`${unitLabel()} vs distance · grey = solver plan, colour = this lap${inputs ? ' · green = throttle, red = brake' : ''}`, padL, h - 4 * dpr);
 
   if (inputs && actual.length > 1) {
     // Pedal band: the whole plot, throttle rising from its middle, brake falling.

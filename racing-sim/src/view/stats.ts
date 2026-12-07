@@ -1,3 +1,4 @@
+import { fmtSpeed } from './units';
 import { CAR_PRESETS, type CarSpec, type Entrant, incidentScale, PACE_MAX, PACE_MIN, racePace, STANDARD_CAR } from '../core';
 
 /**
@@ -181,7 +182,7 @@ export function statRows(field: Entrant[], i: number): { blurb: { driver: string
       row('Incident risk', ds.map(incidentScale), (v) => `×${v.toFixed(2)}`, 'How likely a slide or contact ends in a spin or crash, from consistency and aggression + bravery. 1 = an average driver.', false),
     ],
     car: [
-      row('Top speed', cars.map((c) => c.topSpeed), (v) => `${(v * 3.6).toFixed(0)} km/h`, 'Top speed on a long straight (drag balances the engine there).'),
+      row('Top speed', cars.map((c) => c.topSpeed), (v) => fmtSpeed(v), 'Top speed on a long straight (drag balances the engine there).'),
       row('Accel', cars.map((c) => c.accel), (v) => `${v.toFixed(1)} m/s²`, 'Engine acceleration before drag; tyre grip caps it at low speed.'),
       row('Grip', cars.map((c) => c.grip), f2, 'Mechanical tyre grip in g (before downforce).'),
       row('Brakes', cars.map((c) => c.brake), f2, 'Braking strength relative to grip.'),

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "Civilian hotlap: the Epic Hyperway at the road limits",
+  "description": "One civilian car (a Camry-like sedan) alone on the Epic Hyperway as the roads really are: each road's own carriageway (Northern Lights northbound, not merged), 3.6 m wide all the way (the narrowest lane on the lap; the sim has one width per track), real junction corners, no pit lane. Too narrow to race: a qualifying run and three flying laps. Watch the qualifying lap from the Race menu.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "verona-strict"
+  },
+  "race": {
+    "laps": 3,
+    "gridOrder": "qualifying"
+  },
+  "cars": [
+    {
+      "id": "civilian",
+      "preset": "civilian"
+    }
+  ],
+  "field": {
+    "count": 1,
+    "car": "civilian"
+  }
+}
