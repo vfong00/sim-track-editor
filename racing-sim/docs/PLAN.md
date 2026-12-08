@@ -254,6 +254,10 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   - "You be the steward": the director takes you to each incident, you make the call, and it
     shows how close you were to the auto-marshal's decision.
 
+**Tuning pass, first after the sprint** (the user, 2026-12-08): everything F to K left to tune or
+rule on (watch lists, "left open", K's decisions), collected in `docs/TUNING.md` and tuned in phase
+order. The handoff's kickoff prompt has the brief.
+
 **After the sprint (standalone)**: real-map tracks beyond the watch tracks, corner names with them, scenery and
 track looks, phone layout, other playability.
 

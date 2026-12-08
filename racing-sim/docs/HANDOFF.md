@@ -8,8 +8,8 @@ ended them); K's and F2's are below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
 **The racing sprint is done (2026-12-08): phase K, the auto-director and You be the steward, was
-the last.** Next: the user rules on K's decisions and the watch lists, then picks a standalone item
-(below: "The sprint, wrapped up", and the kickoff prompt). Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+the last.** Next: a tuning pass over everything F to K left open (the user, 2026-12-08: not only
+K), then a standalone item (below: "The sprint, wrapped up", and the kickoff prompt). Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They ran in order: each one changed what the next one tuned against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
@@ -64,20 +64,27 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> After the racing sprint (phases A–K done, 2026-12-08). Read `racing-sim/docs/HANDOFF.md` ("The
-> sprint, wrapped up", "Phase K: decisions to adjudicate" and K's watch list) and `docs/PLAN.md` →
-> Feature map → "After the sprint".
+> Tuning pass after the racing sprint (phases A–K done, 2026-12-08): everything F through K left
+> to tune or rule on, not only K. Read `racing-sim/docs/HANDOFF.md` ("The sprint, wrapped up",
+> "Phase K: decisions to adjudicate", the sprint loop) and the sprint section of `docs/PLAN.md`.
 >
-> First, with the user: go through K's decisions (K-Q1 to K-Q5) and whatever of the watch lists
-> (I, J, K) they have watched, and change what they rule. K's are constants in
-> `src/view/director.ts` and `src/view/steward.ts`, viewer only: races must not change
-> (`scripts/fingerprint.ts --save` first, `--check` after). The two failing checks (three wide;
-> examples-2's wreck hit, K's watch list 6) are theirs to call.
->
-> Then the standalone item they pick; blue flags are first in line (phase I's rulings in PLAN).
-> Keep the sprint loop for any race change: open with one message and wait for the go, measure
-> with `batch` against `baselines/phase-k/`, a watch list, the full suite, one commit (never push).
-> Log the opening's questions with an id and the choice made, for the user to rule on later.
+> 1. Gather, then open with one message and wait for the go. One numbered list, by phase, of
+>    what is open: each phase's watch list and "left open" from the commit that ended it (F
+>    `ca6b7f5`, F2 `344a3ea`, G `9ef7321`, H `8f6b891`, I `11b7d81`, J `8511b91`, K `9ac688b`:
+>    `git show <hash>:racing-sim/docs/HANDOFF.md`), K's decisions K-Q1 to K-Q5, and the two failing
+>    checks (three wide; examples-2's wreck hit). Re-check each item on today's races first (later
+>    phases changed them): drop what's gone, update times and seeds. Known ones: F's tight corners
+>    ~30% under real speeds and the GT3 preset ~7% slow; G's GT3 undercuts that never work and short
+>    races at push +1; H's wet runs 2–3× slower; I's DNFs in long and wet races, the VSC and safety
+>    car 2 s apart, passes in the red-flag crawl; J's Yas pinches and Yas rain. Write it to
+>    `docs/TUNING.md` with a recommendation and confidence for each (ids F-1, G-2…), start the viewer
+>    (`racing-sim-dev`) and link the moments as `?scenario=<name>&seed=N`.
+> 2. Tune in phase order on the user's rulings (an early change moves everything after it); where
+>    they don't rule, go with the recommendation and log it. Each change: `batch` against
+>    `baselines/phase-k/`, fingerprints for viewer-only ones, a watch list, the full suite, a
+>    commit per group of changes (never push). Racecraft rule limits stay the user's.
+> 3. Done: `docs/TUNING.md` with every item ruled, tuned or logged; new baselines; HANDOFF and
+>    PLAN updated. Blue flags and the other standalone items come after this.
 
 ## Phase K: what landed (2026-12-08)
 
@@ -191,7 +198,7 @@ track (F2), pit stops, strategy and tyre management (G), rain (H), marshalling (
 the lap (J), the auto-director and You be the steward (K). What each landed is in its commit's
 HANDOFF. Left open, for the user to pick from:
 
-- **To adjudicate**: K's decisions (above), and the watch lists of I, J and K (in their commits).
+- **To tune and rule on** (the next session, the user 2026-12-08: all of F to K, not only K): K's decisions (above), and every watch list and "left open" from F to K (in their commits; the kickoff prompt lists them).
 - **Failing checks** (2 of 371): three wide, the middle car moves (`racecraft-rules`; the user's
   call since I); examples-2's wreck hit (watch list 6).
 - **From J**: Yas's outline pinches (~9 m before T3 and T16) unconfirmed; Yas rain races changed
