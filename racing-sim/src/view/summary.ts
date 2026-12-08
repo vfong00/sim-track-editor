@@ -47,6 +47,9 @@ export interface StewardRow {
   who: string;
   verdict: string;
   penalty: boolean;
+  /** You be the steward (phase K): the player's call and its score, where they judged it. */
+  you?: string;
+  score?: number;
 }
 
 export interface RaceSummary {
@@ -175,8 +178,9 @@ export function summaryHtml(title: string, s: RaceSummary, tab: 'result' | 'char
 /** The stewards' room (phase I): each decided case, when, who and the verdict; a row jumps the replay to 5 s before it. */
 export function stewardsHtml(rows: StewardRow[]): string {
   if (!rows.length) return '<div class="facts"><div>No incidents for the stewards.</div></div>';
+  const game = rows.some((x) => x.you !== undefined);
   const tr = rows.map((x) => `<tr class="stw${x.penalty ? ' pen' : ''}" data-seek="${x.t}" data-car="${x.car}" title="Watch it: from 5 s before, following ${x.car >= 0 ? x.who : 'the cars'}">
-    <td class="n">L${x.lap}</td><td class="n">${x.time}</td><td>${x.who}</td><td>${x.verdict}</td></tr>`).join('');
+    <td class="n">L${x.lap}</td><td class="n">${x.time}</td><td>${x.who}</td><td>${x.verdict}</td>${game ? `<td class="you">${x.you ?? '–'}</td><td class="n">${x.score ?? ''}</td>` : ''}</tr>`).join('');
   return `<div class="facts"><div>${rows.filter((x) => x.penalty).length} penalt${rows.filter((x) => x.penalty).length === 1 ? 'y' : 'ies'} · ${rows.length} case${rows.length === 1 ? '' : 's'} · click one to watch it</div></div>
-    <table class="stewards"><thead><tr><th class="n">Lap</th><th class="n">Time</th><th>Driver</th><th>Verdict</th></tr></thead><tbody>${tr}</tbody></table>`;
+    <table class="stewards"><thead><tr><th class="n">Lap</th><th class="n">Time</th><th>Driver</th><th>Verdict</th>${game ? '<th title="Your call in You be the steward">You</th><th class="n" title="Out of 100">Score</th>' : ''}</tr></thead><tbody>${tr}</tbody></table>`;
 }

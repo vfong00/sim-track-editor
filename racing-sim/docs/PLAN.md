@@ -244,7 +244,12 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     bounds, lanes, off-track, corner room, marshals, the pit merge, the viewer. Data: Yas's
     `area:highway` outline, the Epic Hyperway's lanes. Tracks without data race exactly as before
     (fingerprint check).
-- **K. Auto-director and a first playable mode.** M
+- **K. Auto-director and a first playable mode.** M. **Done 2026-12-08**, the sprint's last. What
+  landed is in the handoff → "Phase K". Viewer only (the races are phase J's, bit for bit). The
+  user went without answering the opening (2026-12-08): the choices made are logged as K-Q1 to
+  K-Q5 in the handoff → "Phase K: decisions to adjudicate", to rule on after the sprint. Left
+  open: examples-2's wreck hit (a racecraft item, found once its red-flag check was fixed); racing
+  incidents aren't in the steward game.
   - The director camera follows battles and cuts to incidents.
   - "You be the steward": the director takes you to each incident, you make the call, and it
     shows how close you were to the auto-marshal's decision.
@@ -437,7 +442,7 @@ Some of this can wait for driving styles. Some of it is logic we can fix now.
 - Run-off from data (the user's question, phase J): barriers and gravel or grass from OSM where
   mapped, and Yas's paved run-off where its outline opens out, instead of 10 m everywhere. M
 - Auto-director camera: follow the closest live battle (cars within ~1 s for a while), cut to
-  an incident as it happens and back. A camera mode next to Follow. M
+  an incident as it happens and back. A camera mode next to Follow. M. **Done in phase K.**
 - Corner names: an optional `corners` list on the track (name, metres along), shown on the map
   and used in event text ("contact at Copse") and the stewards' room. S. Do it with the
   real-map remap: corner positions move then, and only a few names matter per track. Real

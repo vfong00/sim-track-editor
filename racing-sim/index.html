@@ -132,7 +132,24 @@
       #summary .pen { color: #ffcf6a; font-size: 90%; }
       #summary tr.stw { cursor: pointer; }
       #summary tr.stw:hover { background: rgba(255,255,255,.06); }
-      #summary tr.stw.pen td:last-child { color: #ffcf6a; }
+      #summary tr.stw.pen td:nth-child(4) { color: #ffcf6a; }
+      #summary td.you { color: #9fd0ff; }
+      #director { top: calc(var(--bar, 40px) + 20px); left: 50%; transform: translateX(-50%); font-size: 13px; white-space: nowrap; z-index: 2; }
+      #director[hidden], #stew[hidden] { display: none; }
+      #director .tally, #stew .tally { color: #9fd0ff; margin-left: 8px; font-weight: 400; }
+      #stew { left: 50%; bottom: 168px; transform: translateX(-50%); z-index: 3; min-width: 380px; padding: 8px 12px 10px; background: rgba(20,22,26,.96); box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+      #stew .hd { display: flex; justify-content: space-between; gap: 16px; font-weight: 600; padding-bottom: 6px; border-bottom: 1px solid #2a2f38; }
+      #stew .what { margin: 8px 0; }
+      #stew .sw { display: inline-block; width: 4px; height: 12px; margin-right: 5px; vertical-align: -1px; }
+      #stew .calls { display: flex; flex-direction: column; gap: 4px; }
+      #stew .calls .nfa { align-self: flex-start; }
+      #stew .row { display: flex; gap: 4px; align-items: center; }
+      #stew .row .nm { width: 110px; }
+      #stew .foot { display: flex; gap: 6px; margin-top: 10px; }
+      #stew .verdict { display: grid; gap: 3px; }
+      #stew .verdict .lbl { display: inline-block; width: 70px; opacity: .7; }
+      #stew .verdict .dim { opacity: .6; }
+      #stew .score { font-size: 18px; font-weight: 600; color: #9fd0ff; margin-top: 4px; }
       #feed .ev.flag .tx { color: #ffd21a; }
       #feed .ev.stewards .tx { color: #c9a0ff; }
       .ev.safety-car .tx { color: #ffb000; font-weight: 600; }
@@ -247,9 +264,12 @@
     <div id="feed" class="panel"></div>
     <canvas id="mini" class="panel" title="Whole track: every car, the followed one ringed"></canvas>
     <div id="cam" class="panel">
-      <span class="grp"><button id="camAll" title="Whole track (o); wheel to zoom, drag to pan">Overview</button><button id="camFollow" title="Follow the selected car (f)">Follow</button><button id="camBattle" title="Frame the selected car and the cars racing it (b)">Battle</button></span>
+      <span class="grp"><button id="camAll" title="Whole track (o); wheel to zoom, drag to pan">Overview</button><button id="camFollow" title="Follow the selected car (f)">Follow</button><button id="camBattle" title="Frame the selected car and the cars racing it (b)">Battle</button><button id="camDirector" title="The auto-director: follows the closest battle and cuts to incidents (d)">Director</button></span>
+      <span class="grp"><button id="steward" title="You be the steward: the director takes you to each stewards' case, you make the call (j)">Steward</button></span>
       <span class="grp"><button id="zoomOut" title="Zoom out (−)">−</button><button id="zoomIn" title="Zoom in (+)">+</button></span>
     </div>
+    <div id="director" class="panel" hidden></div>
+    <div id="stew" class="panel" hidden></div>
     <div id="editor" class="panel" hidden></div>
     <div id="summary" class="panel" hidden></div>
     <div id="quali" class="panel" hidden></div>

@@ -20,6 +20,8 @@ import { qualiHtml, qualiSummary } from './quali';
 import { fmtSpeed, setSpeedUnit, speedUnit } from './units';
 import { drawDebris, drawFlags, flagBanner, penaltyAt } from './flags';
 import { drawSpray, drawWater, rainAt, rainWords, waterIndex, waterUnder, waterWords } from './weather';
+import { Director, DIRECTOR } from './director';
+import { type Call, callText, type CaseGroup, gameCases, RUNGS, scoreCall, STEWARD_GAME, tally, tallyText, verdictCall } from './steward';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('c');
@@ -46,9 +48,9 @@ const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 let speed = Number(params.get('speed') ?? 1);
 let paused = false;
 const camParam = params.get('cam');
-let camMode: CamMode = camParam === 'all' ? 'all' : camParam === 'battle' ? 'battle' : 'follow';
-/** User zoom on top of the automatic follow and battle framing. */
-const zoom = { follow: 1, battle: 1 };
+let camMode: CamMode = camParam === 'all' ? 'all' : camParam === 'battle' ? 'battle' : camParam === 'director' ? 'director' : 'follow';
+/** User zoom on top of the automatic follow, battle and director framing. */
+const zoom = { follow: 1, battle: 1, director: 1 };
 let followIdx = -1;
 
 interface Session {
@@ -69,8 +71,21 @@ interface Session {
   label: string;
   /** The result panel has opened by itself for this race (it opens once, at the flag). */
   resultShown: boolean;
+  /** The auto-director's plan for this race (phase K). */
+  director: Director;
+  /** You be the steward (phase K): the player's calls by case (index into race.stewards.cases), and cases passed over. */
+  calls: Map<number, { call: Call; score: number }>;
+  skipped: Set<number>;
 }
 let S: Session | null = null;
+
+/**
+ * You be the steward (phase K): on, the director takes you to each stewards' case; `phase` is
+ * watching the race, replaying a case, asking for the call, or showing the stewards' verdict.
+ */
+const game = { on: params.get('steward') === '1', phase: 'watch' as 'watch' | 'replay' | 'ask' | 'reveal', group: null as CaseGroup | null, q: 0, speedBefore: 1 };
+/** How far ahead of the viewer the race is computed while the director plans (s): its lookahead and the steward's replay lead. */
+const DIRECTOR_AHEAD = Math.max(DIRECTOR.look, STEWARD_GAME.pre) + 2;
 
 /** Panels sit below the toolbar, however many lines it wraps to. */
 const barObserver = new ResizeObserver(() => {
@@ -162,7 +177,8 @@ async function runScenario(s: Scenario): Promise<boolean> {
     const lanes = scenarioLanes(s, track);
     const race = new Race(scenarioRaceOptions(s, track, lanes));
     const overview = fitView(track.centerline(), canvas.width, canvas.height, OVERVIEW_PAD * (devicePixelRatio || 1));
-    S = { track, lanes, race, scenario: structuredClone(s), overview, allView: overview, cam: { ...overview }, battleOff: { x: 0, y: 0 }, clock: 0, watched: 0, label: s.name, resultShown: false };
+    S = { track, lanes, race, scenario: structuredClone(s), overview, allView: overview, cam: { ...overview }, battleOff: { x: 0, y: 0 }, clock: 0, watched: 0, label: s.name, resultShown: false,
+      director: new Director(race), calls: new Map(), skipped: new Set() };
   } catch (e) {
     showErrors(e instanceof ScenarioBuildError ? e.errors.map(formatError) : [(e as Error).message]);
     return false;
@@ -170,6 +186,7 @@ async function runScenario(s: Scenario): Promise<boolean> {
   qualiBack = null;
   $('backRace').hidden = true;
   setQuali(false);
+  endCase();
   feedKey = '';
   towerKey = '';
   towerMode = 'gap';
@@ -216,6 +233,15 @@ function renderSummary() {
   const s = S;
   if (!s) return;
   const sum = raceSummary(s.race);
+  // You be the steward: your call beside the stewards' verdict.
+  const cases = s.race.stewards?.cases;
+  if (cases && s.calls.size) {
+    for (const row of sum.stewards ?? []) {
+      const idx = cases.findIndex((c) => c.t === row.t && c.car === row.car);
+      const mine = s.calls.get(idx);
+      if (mine) { row.you = callText(mine.call, (i) => s.race.name(i)); row.score = mine.score; }
+    }
+  }
   let charts = '';
   if (summaryTab === 'charts') {
     if (chartRace !== s.race) { chartRace = s.race; chartHighlight = null; }
@@ -255,7 +281,8 @@ function watchQuali(i: number) {
   const sc = base.scenario;
   const race = qualifyingRun({ lanes: base.lanes, entrant: e, seed: e.quali.seed, physics: sc.physics, incidents: sc.race.incidents ?? true, incidentRate: sc.race.incidentRate ?? 1, sectors: sc.track.sectors });
   if (!qualiBack) qualiBack = { session: base, follow: followIdx, cam: camMode };
-  S = { ...base, race, clock: 0, watched: 0, label: `Qualifying · ${e.driver.name}`, resultShown: true };
+  S = { ...base, race, clock: 0, watched: 0, label: `Qualifying · ${e.driver.name}`, resultShown: true, director: new Director(race), calls: new Map(), skipped: new Set() };
+  endCase();
   followIdx = 0;
   setCam('follow');
   setQuali(false);
@@ -272,6 +299,7 @@ function watchQuali(i: number) {
 function backToRace() {
   if (!qualiBack) return;
   S = qualiBack.session;
+  endCase();
   followIdx = qualiBack.follow;
   setCam(qualiBack.cam);
   qualiBack = null;
@@ -435,7 +463,7 @@ function renderTower(s: Session, at: RaceAt, order: number[], status: number[]) 
     const penTag = pen.black ? '<span class="tag pen" title="Disqualified: black flag">DSQ</span>' : pen.time ? `<span class="tag pen" title="Time penalty, added at the flag">+${pen.time}s</span>` : '';
     const tag = (out ? '' : at.inPit(i) ? '<span class="tag pit">PIT</span>' : incidentTag(status[i]) || craftTag(at.mode(i), fin)) + compoundChip(at, i) + penTag;
     return {
-      cls: `tr${i === followIdx ? ' sel' : camMode === 'battle' && battle.includes(i) ? ' bt' : ''}${fin ? ' fin' : ''}${out ? ' out' : ''}`,
+      cls: `tr${i === followIdx ? ' sel' : (camMode === 'battle' || camMode === 'director') && battle.includes(i) ? ' bt' : ''}${fin ? ' fin' : ''}${out ? ' out' : ''}`,
       i,
       inner: `<span class="p">${out ? '' : p + 1}</span><span class="sw" style="background:${c.entrant.color}"></span>
       <span class="nm"><span class="n">${c.entrant.driver.name}</span>${tag}</span>${cell(i, p, out)}`,
@@ -543,7 +571,9 @@ function renderFeed(s: Session) {
   const to = shownTo(s);
   const rejoined = new Set<number>();
   for (const e of all) if (e.type === 'rejoin' && e.t <= to && e.cause !== undefined) rejoined.add(e.cause);
-  const evs = all.filter((e, k) => FEED_TYPES.has(e.type) && e.t <= to && !(e.type === 'off' && rejoined.has(k)));
+  const secret = game.on ? unjudged(s) : null;
+  const evs = all.filter((e, k) => FEED_TYPES.has(e.type) && e.t <= to && !(e.type === 'off' && rejoined.has(k))
+    && !(secret && e.type === 'stewards' && e.cause !== undefined && secret.has(e.cause)));
   const ahead = evs.filter((e) => e.t > s.clock).length;
   const key = `${evs.length}/${rejoined.size}/${ahead}`;
   if (key === feedKey) return;
@@ -736,8 +766,23 @@ function frame(now: number) {
     const r = s.race;
     if (!paused && !seeking) s.clock += elapsed * speed;
     advanceTo(s, s.clock);
+    // The director (and the steward game) read the logs a few seconds ahead of the viewer.
+    const directing = (camMode === 'director' || game.on) && !qualiBack;
+    if (directing) {
+      advanceTo(s, s.clock + DIRECTOR_AHEAD);
+      s.director.update(s.clock);
+    }
+    if (game.on && !qualiBack) stewardStep(s);
     computeAhead(s);
     s.watched = Math.max(s.watched, s.clock);
+    // What the director shows: the steward game's case while it has one, else the director's shot.
+    let shot: { car: number; cars: number[] } | null = null;
+    if (game.on && game.group && game.phase !== 'watch') {
+      const cars = [...new Set(game.group.cases.flatMap((c) => c.cars))];
+      shot = { car: cars[0], cars };
+    } else if (camMode === 'director' && !qualiBack) shot = s.director.at(s.clock);
+    if (shot && followIdx !== shot.car) { followIdx = shot.car; towerKey = ''; statsKey = ''; }
+    renderDirector(s, shot);
     const at = new RaceAt(r, s.clock);
     const n = r.cars.length;
     const poses = Array.from({ length: n }, (_, i) => pose(s, i));
@@ -772,8 +817,10 @@ function frame(now: number) {
       }
       let target = FOLLOW_SCALE * dpr * zoom.follow;
       let off = { x: 0, y: 0 };
-      if (camMode === 'battle') {
+      if (camMode === 'battle' || shot) {
         battle = battleGroup(poses, followIdx, s.track.length, STATUS.crash);
+        // The director's shot frames its cars too (a crashed car included).
+        for (const i of shot?.cars ?? []) if (!battle.includes(i) && poses[i].status !== STATUS.cleared) battle.push(i);
         const pts = battle.map((i) => poses[i].p);
         // The safety car counts as part of the battle for the car right behind it.
         if (scPose) {
@@ -781,7 +828,7 @@ function frame(now: number) {
           if (g <= BATTLE_NEAR) pts.push(scPose.p);
         }
         const f = frameView(pts, W, H, 90 * dpr, BATTLE_MIN * dpr, BATTLE_MAX * dpr);
-        target = f.scale * zoom.battle;
+        target = f.scale * (camMode === 'director' ? zoom.director : zoom.battle);
         off = { x: f.c.x - p.x, y: f.c.y - p.y };
       }
       s.battleOff = { x: s.battleOff.x + (off.x - s.battleOff.x) * a, y: s.battleOff.y + (off.y - s.battleOff.y) * a };
@@ -981,6 +1028,9 @@ function buildControls() {
   $('camAll').onclick = () => setCam('all');
   $('camFollow').onclick = () => setCam('follow');
   $('camBattle').onclick = () => setCam('battle');
+  $('camDirector').onclick = () => setCam('director');
+  $('steward').onclick = () => setGame(!game.on);
+  stewBox.addEventListener('click', onCaseClick);
   $('zoomIn').onclick = () => zoomBy(1.25);
   $('zoomOut').onclick = () => zoomBy(1 / 1.25);
   syncCam();
@@ -1002,7 +1052,7 @@ function buildControls() {
   });
   // Keys (not while typing in the editor): ↑/↓ the car ahead/behind in the running order,
   // ←/→ back/forward 5 s (with shift 30 s), Home to the start, +/− zoom, 0 reset zoom,
-  // o/f/b camera, n names, i throttle and brake on the speed trace, r result (once the race is over), space pause.
+  // o/f/b/d camera, j the steward game, n names, i throttle and brake on the speed trace, r result (once the race is over), space pause.
   addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement;
     // Escape closes the menu and the scenario panel, even from a field inside the panel.
@@ -1027,6 +1077,8 @@ function buildControls() {
     else if (k === 'o') setCam('all');
     else if (k === 'f') setCam('follow');
     else if (k === 'b') setCam('battle');
+    else if (k === 'd') setCam('director');
+    else if (k === 'j') setGame(!game.on);
     else if (k === ' ') { paused = !paused; sync(); if (el instanceof HTMLButtonElement) el.blur(); }
     else return;
     e.preventDefault();
@@ -1058,7 +1110,7 @@ function buildControls() {
     const w = el.closest<HTMLElement>('[data-watch]');
     if (w) { watchQuali(Number(w.dataset.watch)); return; }
     const row = el.closest<HTMLElement>('tr[data-i]');
-    if (row && !qualiBack) { followIdx = Number(row.dataset.i); if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
+    if (row && !qualiBack) { followIdx = Number(row.dataset.i); if (camMode === 'all' || camMode === 'director') setCam('follow'); towerKey = ''; statsKey = ''; }
   });
   // Charts tab: hover a lap for its time (nearest point, highlighted lines first).
   summaryBox.addEventListener('pointermove', (e) => {
@@ -1101,13 +1153,13 @@ function buildControls() {
     const sw = el.closest<HTMLElement>('tr[data-seek]');
     if (sw) {
       const car = Number(sw.dataset.car);
-      if (car >= 0) { followIdx = car; if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
+      if (car >= 0) { followIdx = car; if (camMode === 'all' || camMode === 'director') setCam('follow'); towerKey = ''; statsKey = ''; }
       setResult(false);
       seek(Math.max(0, Number(sw.dataset.seek) - 5));
       return;
     }
     const row = el.closest<HTMLElement>('tr[data-i]');
-    if (row) { followIdx = Number(row.dataset.i); if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
+    if (row) { followIdx = Number(row.dataset.i); if (camMode === 'all' || camMode === 'director') setCam('follow'); towerKey = ''; statsKey = ''; }
   });
   drawBtn.onclick = () => setDrawing(!drawing);
   closeBtn.onclick = () => {
@@ -1260,6 +1312,8 @@ const KEYS: [string[], string][] = [
   [['o'], 'Overview camera'],
   [['f'], 'Follow camera'],
   [['b'], 'Battle camera'],
+  [['d'], 'Director camera: the closest battle, cutting to incidents'],
+  [['j'], 'You be the steward: judge each case for the stewards'],
   [['+', '−'], 'Zoom in / out'],
   [['0'], 'Reset zoom'],
   [['r'], 'Result (once the race is over)'],
@@ -1312,6 +1366,8 @@ function syncCam() {
   $('camAll').classList.toggle('on', camMode === 'all');
   $('camFollow').classList.toggle('on', camMode === 'follow');
   $('camBattle').classList.toggle('on', camMode === 'battle');
+  $('camDirector').classList.toggle('on', camMode === 'director');
+  $('steward').classList.toggle('on', game.on);
 }
 
 function setCam(m: CamMode) {
@@ -1319,10 +1375,176 @@ function setCam(m: CamMode) {
   syncCam();
 }
 
+// ---- the director's caption and You be the steward (phase K) --------------------------------
+
+const stewBox = $('stew');
+let directorKey = '';
+
+/** The caption over the track: the director's shot, or where the steward game is. */
+function renderDirector(s: Session, shot: { car: number } | null) {
+  const show = (camMode === 'director' || game.on) && !qualiBack;
+  let text = '';
+  if (show) {
+    if (game.on && game.phase === 'replay') text = `<b>Stewards' case</b> · replay at ${STEWARD_GAME.speed}x: watch closely`;
+    else if (game.on && game.phase !== 'watch') text = '<b>Stewards\' case</b> · your call';
+    else if (camMode === 'director') {
+      const sh = s.director.at(s.clock);
+      text = `<b>Director</b>${sh && shot ? ` · ${s.director.caption(sh, s.clock)}` : ''}`;
+    } else text = '<b>Steward</b> · on the lookout for incidents';
+    if (game.on) text += ` <span class="tally">${tallyText(tally([...s.calls.values()].map((x) => x.score)))}</span>`;
+  }
+  if (text === directorKey) return;
+  directorKey = text;
+  $('director').hidden = !show;
+  $('director').innerHTML = text;
+}
+
+/** Incident events whose stewards' lines are hidden: the game's cases not yet judged or passed over. */
+function unjudged(s: Session): Set<number> {
+  const cases = s.race.stewards?.cases ?? [];
+  const out = new Set<number>();
+  for (const g of gameCases(s.race)) for (const c of g.cases) if (!s.calls.has(c.idx) && !s.skipped.has(c.idx)) out.add(cases[c.idx].event);
+  return out;
+}
+
+/** Turn You be the steward on or off. On, the Director camera takes you to each case. */
+function setGame(on: boolean) {
+  if (!on) endCase();
+  game.on = on;
+  if (on && camMode !== 'director') setCam('director');
+  syncCam();
+  feedKey = '';
+  directorKey = '-';
+}
+
+/** The steward game, each frame: start a case's replay when the viewer reaches it; ask for the call at its end. */
+function stewardStep(s: Session) {
+  if (game.phase === 'watch') {
+    for (const g of gameCases(s.race)) {
+      if (g.cases.every((c) => s.calls.has(c.idx) || s.skipped.has(c.idx))) continue;
+      // Passed over (skipped ahead, or the game turned on after it): shown, unjudged.
+      if (g.to < s.clock) { for (const c of g.cases) if (!s.calls.has(c.idx)) s.skipped.add(c.idx); feedKey = ''; continue; }
+      if (g.from > s.clock) break;
+      startCase(s, g);
+      break;
+    }
+  } else if (game.phase === 'replay' && game.group && s.clock >= game.group.to) {
+    paused = true;
+    syncPlayback();
+    // The first case here still to judge; all judged (watching one again): back to its verdict.
+    const q = game.group.cases.findIndex((c) => !s.calls.has(c.idx) && !s.skipped.has(c.idx));
+    game.phase = q >= 0 ? 'ask' : 'reveal';
+    if (q >= 0) game.q = q;
+    renderCase(s);
+  }
+}
+
+/** Replay a case: from a few seconds before it, slowed down. */
+function startCase(s: Session, g: CaseGroup) {
+  if (game.phase === 'watch') game.speedBefore = speed;
+  game.group = g;
+  game.phase = 'replay';
+  speed = STEWARD_GAME.speed;
+  paused = false;
+  syncPlayback();
+  if (Math.abs(s.clock - g.from) > 0.5) seek(g.from);
+  if (camMode === 'all') setCam('director');
+  setResult(false);
+  stewBox.hidden = true;
+}
+
+/** Back to the race: the speed it was at, playing. */
+function endCase() {
+  if (game.phase !== 'watch') {
+    speed = game.speedBefore;
+    paused = false;
+    syncPlayback();
+  }
+  game.phase = 'watch';
+  game.group = null;
+  stewBox.hidden = true;
+}
+
+/** The case card: the call to make, or the stewards' verdict against yours. */
+function renderCase(s: Session) {
+  const g = game.group;
+  const cases = s.race.stewards?.cases;
+  if (!g || !cases) { stewBox.hidden = true; return; }
+  const gc = g.cases[game.q];
+  const c = cases[gc.idx];
+  const name = (i: number) => s.race.name(i);
+  const color = (i: number) => s.race.cars[i].entrant.color;
+  const head = `<div class="hd"><span>Stewards' case · L${s.race.events[gc.event].lap} ${fmtTime(gc.t)}${g.cases.length > 1 ? ` · ${game.q + 1} of ${g.cases.length} here` : ''}</span><span class="tally">${tallyText(tally([...s.calls.values()].map((x) => x.score)))}</span></div>`;
+  const what = `<div class="what">${offenceText(c.offence)}: ${gc.cars.map((i) => `<span class="sw" style="background:${color(i)}"></span>${name(i)}`).join(' and ')}</div>`;
+  if (game.phase === 'ask') {
+    const rows = gc.cars.map((i) => `<div class="row"><span class="nm"><span class="sw" style="background:${color(i)}"></span>${name(i)}</span>${
+      RUNGS.slice(1).map((label, k) => `<button data-call="${i}:${k + 1}">${label}</button>`).join('')}</div>`).join('');
+    stewBox.innerHTML = `${head}${what}<div class="calls"><button data-call="-1:0" class="nfa">${RUNGS[0]}</button>${rows}</div>
+      <div class="foot"><button data-again>Watch again</button><button data-skip title="Pass on this case: its verdict shows in the feed">Skip</button></div>`;
+  } else {
+    const mine = s.calls.get(gc.idx);
+    const theirs = callText(verdictCall(c), name);
+    stewBox.innerHTML = `${head}${what}
+      <div class="verdict"><div><span class="lbl">Stewards</span> ${c.verdict}</div>
+      <div><span class="lbl">You</span> ${mine ? callText(mine.call, name) : '–'}${mine && callText(mine.call, name) !== theirs ? ` <span class="dim">(theirs: ${theirs})</span>` : ''}</div>
+      <div class="score">${mine ? `${mine.score} / 100` : ''}</div></div>
+      <div class="foot">${game.q + 1 < g.cases.length ? '<button data-next class="on">Next case</button>' : '<button data-back class="on">Back to the race</button>'}<button data-again>Watch again</button></div>`;
+  }
+  stewBox.hidden = false;
+}
+
+/** The offence the stewards are looking at, without naming who is under investigation. */
+function offenceText(o: string): string {
+  const words: Record<string, string> = {
+    collision: 'A collision', squeeze: 'A car forced off the track', rejoin: 'A rejoin', release: 'A release from the pits',
+    'yellow-pass': 'A pass under yellow flags', 'yellow-speed': 'Speed under a double yellow', 'track-limits': 'Track limits', 'gain-off': 'A place gained off the track',
+  };
+  return words[o] ?? o;
+}
+
+/** The player's call on the current case: the stewards' verdict (computing the race on to it), and the score. */
+function makeCall(s: Session, call: Call) {
+  const g = game.group, r = s.race;
+  const cases = r.stewards?.cases;
+  if (!g || !cases) return;
+  const gc = g.cases[game.q];
+  const c = cases[gc.idx];
+  while (Number.isNaN(c.decidedAt) && !r.finished && r.t < MAX_RACE_TIME) r.step();
+  if (Number.isNaN(c.decidedAt)) s.skipped.add(gc.idx);
+  else s.calls.set(gc.idx, { call, score: scoreCall(call, { car: c.car, penalty: c.penalty }) });
+  game.phase = 'reveal';
+  feedKey = '';
+  directorKey = '-';
+  renderCase(s);
+}
+
+function onCaseClick(e: Event) {
+  const s = S;
+  const el = (e.target as HTMLElement).closest<HTMLElement>('button');
+  if (!s || !el || !game.group) return;
+  const gc = game.group.cases[game.q];
+  if (el.dataset.call) {
+    const [car, rg] = el.dataset.call.split(':').map(Number);
+    makeCall(s, { car, rung: rg });
+  } else if (el.dataset.skip !== undefined) {
+    s.skipped.add(gc.idx);
+    feedKey = '';
+    if (game.q + 1 < game.group.cases.length) { game.q++; renderCase(s); } else endCase();
+  } else if (el.dataset.next !== undefined) {
+    game.q++;
+    game.phase = 'ask';
+    renderCase(s);
+  } else if (el.dataset.back !== undefined) endCase();
+  else if (el.dataset.again !== undefined) {
+    // Replay it again; the call (or the verdict) comes back at its end.
+    startCase(s, game.group);
+  }
+}
+
 /** Follow car i (from the overview, switch to following it). */
 function pick(i: number) {
   followIdx = i;
-  if (camMode === 'all') setCam('follow');
+  if (camMode === 'all' || camMode === 'director') setCam('follow');
 }
 
 /** Follow the next car behind (+1) or ahead (−1) in the running order, skipping cars out of the race. */

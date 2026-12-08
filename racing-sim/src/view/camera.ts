@@ -2,12 +2,13 @@ import type { Vec } from '../core';
 import type { View } from './draw';
 
 /**
- * Camera framing (no DOM, so it can be tested). Three modes:
+ * Camera framing (no DOM, so it can be tested). Four modes:
  * - all: the whole track (user zoom and pan on top);
  * - follow: centred on one car at a fixed scale (times the user zoom);
- * - battle: the followed car and the cars racing it, zooming out as the group spreads.
+ * - battle: the followed car and the cars racing it, zooming out as the group spreads;
+ * - director: the battle framing on the car the auto-director picks (director.ts).
  */
-export type CamMode = 'all' | 'follow' | 'battle';
+export type CamMode = 'all' | 'follow' | 'battle' | 'director';
 
 /** Follow scale in px/m (before devicePixelRatio and user zoom). */
 export const FOLLOW_SCALE = 5;

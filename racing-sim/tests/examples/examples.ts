@@ -61,10 +61,13 @@ export function exampleTests(part: number, parts: number): void {
       expect(res.ok ? [] : res.errors.map(formatError)).toEqual([]);
       const r = run(s);
       expect(r.finished).toBe(true);
-      // Somebody takes the flag, and the winner covered the full distance.
+      // Somebody takes the flag, and the winner covered the full distance, unless the race ended
+      // under a red flag (phase I: classified at the red, short of the distance).
       const winner = r.cars[r.order()[0]];
       expect(winner.finished).toBe(true);
-      expect(winner.finishLaps).toBe(s.race.laps);
+      const atRed = r.events.some((e) => e.type === 'finish' && e.text.startsWith('The race ends under the red flag'));
+      if (atRed) expect(winner.finishLaps).toBeLessThanOrEqual(s.race.laps);
+      else expect(winner.finishLaps).toBe(s.race.laps);
       expect(wreckHits(r)).toEqual([]);
       // Every scripted event happened, on the lap it was set for.
       for (const e of s.events ?? []) {

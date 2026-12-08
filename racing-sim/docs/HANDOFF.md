@@ -2,13 +2,15 @@
 
 Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone). Fetch first:
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work since Phase 6
-and sprint phases A–J. What landed for each is in git history (the docs at c0417b2 have A–D in
-full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F, G, H and I in the commits that ended
-them); J's and F2's are below.
+and sprint phases A–K. What landed for each is in git history (the docs at c0417b2 have A–D in
+full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F, G, H, I and J in the commits that
+ended them); K's and F2's are below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Phase J (width along the lap) is built; next phase K**, the auto-director and a first playable mode, the sprint's last. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
-They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
+**The racing sprint is done (2026-12-08): phase K, the auto-director and You be the steward, was
+the last.** Next: the user rules on K's decisions and the watch lists, then picks a standalone item
+(below: "The sprint, wrapped up", and the kickoff prompt). Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+They ran in order: each one changed what the next one tuned against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
 user, 2026-11-30), K the director. F2, the Epic Hyperway street track, ran beside G (below).
@@ -29,6 +31,9 @@ The user's order for each phase (agreed 2026-11-24):
    - the high-level design for this phase: what changes and how it's measured;
    - race moments for the user to adjudicate (scenario, seed, time, cars, the question), the
      ones whose answer changes the design. Find real ones in the watch set where you can.
+   - Since K (the user, 2026-12-08): the user may go without answering. Then build on the
+     recommended answers and log each question in HANDOFF with an id (K-Q1…), the choice made and
+     how sure you are, so they can rule on it later and ask "why X?" against it.
 2. **Build** on the user's go, iterating on a few seeds.
 3. **Measure** with `batch` against the last phase's baselines.
 4. **Watch list** for the user: scenario, timestamp, what to look for. The user's testing is
@@ -59,150 +64,143 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase K (auto-director and a first playable mode), the sprint's last. Read
-> `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase J: what landed" and its watch list) and phase K
-> in the sprint section of `racing-sim/docs/PLAN.md` (and "Auto-director camera" further down it).
+> After the racing sprint (phases A–K done, 2026-12-08). Read `racing-sim/docs/HANDOFF.md` ("The
+> sprint, wrapped up", "Phase K: decisions to adjudicate" and K's watch list) and `docs/PLAN.md` →
+> Feature map → "After the sprint".
 >
-> Goal: a Director camera mode next to Overview / Follow / Battle (`src/view/main.ts`, `camMode`)
-> that follows the closest live battle and cuts to incidents as they happen, read only from the
-> race logs (`RaceAt`, events, `Marshals.log`, `Stewards.cases`); and "You be the steward": the
-> director takes you to each stewards' case, you make the call, and it shows how close you were
-> to the stewards' verdict (I's Stewards tab in `src/view/summary.ts` already jumps to each case).
-> K is viewer work: races must not change (fingerprint check: record `scripts/fingerprint.ts
-> --save` first; `batch` against `baselines/phase-j/` should match exactly).
+> First, with the user: go through K's decisions (K-Q1 to K-Q5) and whatever of the watch lists
+> (I, J, K) they have watched, and change what they rule. K's are constants in
+> `src/view/director.ts` and `src/view/steward.ts`, viewer only: races must not change
+> (`scripts/fingerprint.ts --save` first, `--check` after). The two failing checks (three wide;
+> examples-2's wreck hit, K's watch list 6) are theirs to call.
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: what J left open (below),
-> the design, how it's checked in the preview at 1x, and the questions (what makes a battle worth
-> a cut, how long to hold a shot, how the steward's score works). Start the viewer
-> (`racing-sim-dev`) when posting moments, link them as `?scenario=<name>&seed=N`, and stop it
-> once the user says go.
->
-> Left open from J and before: Yas's outline pinches (~9 m before T3 and before T16) unconfirmed;
-> Yas rain races changed most (DNFs 0.75 → 1.3); two checks fail (three wide, the user's call
-> since I; the MX-5 Laguna wet example, which ends at a red flag: fix the check); blue flags
-> (after the sprint). Done: the director
-> mode, the steward game, tests for their pure parts, a watch list, the full suite, the sprint's
-> wrap-up in HANDOFF/PLAN.
+> Then the standalone item they pick; blue flags are first in line (phase I's rulings in PLAN).
+> Keep the sprint loop for any race change: open with one message and wait for the go, measure
+> with `batch` against `baselines/phase-k/`, a watch list, the full suite, one commit (never push).
+> Log the opening's questions with an id and the choice made, for the user to rule on later.
 
-## Phase J: what landed (2026-12-07)
+## Phase K: what landed (2026-12-08)
 
-The road's width along the lap, where the maps have data. The user's calls on the opening are in
-the sprint section of `docs/PLAN.md` (phase J).
+The auto-director and a first playable mode, the sprint's last phase. Viewer only: every race is the
+same as phase J's (fingerprints of the 22 races identical; `batch` at 16 seeds against
+`baselines/phase-j/` the same, saved again to `baselines/phase-k/`).
 
-- **Data** (`scripts/osm-track.ts`, `MapConfig.edges`; stored as `edges` in the map JSON, left and
-  right half-widths per point, interleaved):
-  - **Yas** from its `area:highway` outline (relation 18145580, `tracks/osm/yas-area.json`): each
-    point's normals cast onto the outline, capped at 11 m a side where it opens into run-off or
-    another layout, a running median over ±10 m, then split into a width (a lower envelope that
-    grows by at most 0.1 m a metre, `EDGE_TAPER` a side) and the road's middle (a running mean over
-    ±15 m: the OSM centreline sits up to 3 m off the outline's middle, so the sides differ by
-    metres). The OSM centreline is kept (the user's call: moving it would move the corners and the
-    pit lane). Median 13.3 m (10–90% 11.4–14.6), ~16.5 at T5, ~16.8 at T9, 11–13 through T12–T14,
-    and two pinches of ~9 m: before T3 (700 m) and before T16 (5,000 m), on the watch list.
-    A taper on each side alone (first try) brought Yas T5's inside edge in 2.4 m through the apex,
-    and the OSM centreline's wander made every side "narrow" at 1 m in 50 m (median 12.1 m).
-  - **The Epic Hyperway** (both maps) from the streets' lanes (`roadWidth`, merged across Northern
-    Lights' carriageways on `verona`), half each side, the same envelope. `verona`: median 7.2 m,
-    10–90% 6.9–15.4, 3.6 m where the loop keeps Northern Lights' one-lane carriageway, up to 22 m
-    merged. `verona-strict` (the user's call): each carriageway's own width, 3.6 m on Northern
-    Lights northbound, 7.2 m on most of the rest (it was 3.6 m everywhere); its nominal width is
-    now 7.2 m. New lettered kinks the line finds on the real widths: T2A, T3A, T10A, T10B, T18A on
-    `verona` (the old T18A/B are T18B/C), T6A on `verona-strict` (the old T6A–C are T6B–D).
-  - **Silverstone**: no variation. Its width tags are 15 m on all three tagged ways, and the
-    Overpass query for an outline (approved by the user, 2026-12-07) found only footways and a
-    geoglyph. It stays at 15 m. Monza and Laguna have no data either.
-  - A scenario that gives a width on a map makes it one width again (`trackFromMap`,
-    `normalizeTrack`'s `real`).
-- **Track** (`src/core/track/track.ts`): `halfL` / `halfR` per sample, `varies`, `maxL` / `maxR`,
-  `half(s, side)`, `halfAt(i, side)`, `widthAt(s)`, `offEdge(s, d, margin)`, `gridOff` /
-  `gridSpan` for grids across the road. With one width every read returns exactly `width / 2`, so
-  those tracks race bit for bit as before (fingerprints: 18 of 22 races identical, the 4 that differ
-  are Yas; line store on and off). `tests/track-width-races.test.ts` also races Yas with edges that
-  are all 6.75 m against Yas at 13.5 m: identical, dry, wet and GT3.
-- **Where it's read**:
-  - Lanes (`lanes.ts`): each lane clamped to the road at each point (`shiftedLane` takes per-node
-    bounds); `limAt`, `wallAt`, `clampD`, `clampWall`, `within`, `limMin`, `nominal`; `hardAt`,
-    `wallAt`, `offShare(track, s, d)`, `isOffRoad(track, s, d)`. `lim` / `wall` stay as the widest,
-    for the lane count.
-  - Racing lines: `lineBounds` and `racingLine` per node; the fast line's start held within them.
-    Line-store keys take the edges only when they vary.
-  - Racecraft and the controller: every road limit at the car's point; corner room by the width at
-    the apex (`apexLim`).
-  - **Room for a move is judged by the road ahead** (`limAhead`, `ROOM_LOOK` 200 m, up to the apex
-    plus `ROOM_EXIT` 40 m): the narrowest road limit on that side between here and the corner's
-    exit. Into Yas T5 cars dived for the inside edge where it was and ran out of road at the apex.
-    At 16 seeds, F1 Yas without it: contacts 1.3, incidents 4.3, track-limit warnings 1.1, passes
-    25.3; with it: 0.1, 2.3, 0.4, 23.8.
-  - Off the road, edge holding, the barrier, collisions (`collide.ts`), parking a retired car, the
-    pit lane's merge (`pit.ts`: the lane clears the edge on its side there), the pit approach and
-    exit lines, the grid slots, the safety car's double-file columns (`nominal`).
-  - Marshals: hazard levels, race control's car-out and spin counts, debris on the road and where
-    debris lands (each side's barrier where it lands).
-  - Kerbs and the surface grid (`surface.ts`), road kinds and the water grid (`weather.ts`): the
-    grid spans the widest road; with a width that varies, cells off the road at their node are dead
-    (no water, out of `mean()`, which the red flag reads), the paint is the road's own edge cells,
-    and puddles sit at the node's own edges.
-  - Viewer: the road, run-off and barrier as strokes along the road's middle grouped by width
-    (`midline` in `draw.ts`: filling between the edges breaks where the run-off folds in a
-    hairpin), edge lines, kerbs, sector lines, flag strips (`flags.ts`), water (`weather.ts`).
-    Checked in the preview at Yas.
-- **Batch** (16 seeds against `baselines/phase-i/`):
-  - F1 Yas: passes 29.4 → 23.8 (−19%), contacts 2.2 → 0.1, lap-1 pinches 10.1 → 0.7 (T1 is
-    14.8 m now, on its right), spins 0.7 → 0.2, penalties 0.44 → 0.06, track-limit warnings
-    0 → 0.38, in a train 43% → 47%. Cleaner and more processional.
-  - Yas long: passes 57.9 → 47.8, contacts 8.2 → 2.6, DNFs 0.81 → 0.19 (I's open item), pit lane
-    +3 s (the lane leaves the narrower right edge sooner).
-  - Yas long rain: contacts 11.9 → 5.6, incidents 7.8 → 11.3, DNFs 0.75 → 1.31, yellows 2.9 → 6.2,
-    lap trend +0.22 → −0.48 s, wear spread +71% (water only on the road, puddles at its edges).
-  - Safety-car Yas (GT3): passes 12.7 → 20.0, contacts 2.0 → 3.9, incidents 2.8 → 8.0, hits on
-    a stopped car 0 → 0.63, chaos 0.25 → 0.41.
-  - Every other scenario: the same races as phase I (no width data).
-  - The Epic Hyperway (no baseline; against F2's numbers): MX-5 passes 19.9 → 39.1, contacts
-    1.6 → 3.1, spins 1.5 → 2.0, DNFs 0.3 → 0.2, chaos 0.22 → 0.31, best laps ~2:27; GT3 passes
-    8.4 → 15.5, contacts 0.9 → 0.7, chaos 0.15 → 0.25, best ~2:05. Less processional: the merged
-    road is wide and the streets narrow. Civilian hotlap at the road limits 3:06 → 3:02.7.
-  - Saved to `baselines/phase-j/` (16 seeds each), plus the two Hyperway races.
-- **Checks** (rule checks that read the road edge now read it where the car is: `racecraft-rules`,
-  `incident-helpers`): `tests/track-width.test.ts` (which maps have edges; one width reads exactly
-  width / 2; Yas's profile; the taper and smoothness; every lane, the geometric line and the class
-  line on the road at each point; off the road by the local edge on its side; a scenario width
-  makes it one width); `tests/track-width-races.test.ts` [slow] (offs logged past the local edge,
-  nobody beyond the local barrier, Yas and the Hyperway; the plumbing check above);
-  `tests/maps.test.ts` (the road-limits map's widths).
-- **Open**:
-  - Yas's pinches (~9 m before T3 and before T16) and T12's right edge 3.3 m from the centreline:
-    the outline's or the real road's? (watch list 2.)
-  - Yas rain races changed most; not looked into beyond the numbers (watch list 5).
-  - The full suite: 358 of 360. Two fail, both already failing at I's commit (11b7d81):
-    - Three wide, the middle car moves (`racecraft-rules`, limit 0; the user's call, I's watch
-      list 6). Straight braking, I's other failing check, passes at its 4 seeds now (Yas changed).
-    - `examples-2`: MX-5 Laguna wet expects the winner to finish all 6 laps, but the race ends
-      at the red flag after 4 (I's "the leader would finish on the restart lap" rule; I didn't
-      report it). The check should allow a race ended at the red.
-  - From I, still open: the VSC and the safety car 2 s apart; passes during the
-    red-flag crawl logged as passes; blue flags (after the sprint).
-  - Run-off is still 10 m everywhere (the user asked, 2026-12-07, whether there's data on it: not
-    yet; Yas's outline seems to include paved run-off where it opens out, and OSM can map barriers
-    and gravel). A standalone item after the sprint.
+- **Director camera** (`src/view/director.ts`, a fourth `CamMode`, button "Director", key `d`,
+  `?cam=director`). A pure plan of shots from the race logs (frames, orders, events, decisions,
+  pit stops), in ticks of 0.5 s of race time. Each tick reads the logs 6 s ahead (the viewer
+  computes the race that far ahead while the director is on), so a shot once planned never
+  changes: rewinding shows the same shots, and the plan made while the race is computed equals
+  the plan made after it (tested). Shots:
+  - **Incident**: a crash (priority 100), the winner taking the flag (90), a spin (80), a contact
+    something came of within 3 s (70: a spin, off, crash or puncture it caused, or an
+    investigation), a puncture (60), a lead change (60). Cut 3 s before it (the caption says
+    "Watch X and Y" until it happens, then the event's text), held 6 s after; a higher priority
+    elsewhere takes over, the same cars extend the shot.
+  - **Battle**: two neighbours in the running order within 1.0 s (gap by distance over the
+    chaser's speed), scored (closeness + action) × place weight (1 / (1 + (P − 1) / 6)); action is
+    attacks between the two, passes between them and side by side in the last 10 s. Held at least
+    8 s, until the gap passes 1.2 s; switched for one scoring 1.5× as much before 30 s, for any better
+    one after. A pair where a car takes the flag within 6 s isn't started.
+  - **Leader** when nobody is racing (after the flag, the field coming home), held at least 4 s.
+  - Framing is the Battle cam's on the shot's car, with the shot's cars added (a crashed one
+    too); the tower marks them; a caption over the track says what the shot is. Picking a car
+    (tower, feed, result) hands the camera back to Follow.
+  - Watch set, seed 1 (MX-5 seed 2): 39–71 shots a race, median 9–11.5 s, 1–2 under 3 s (cut short by
+    an incident or the flag). Battles 79–97% of the time, incidents 2% (Yas, GT3: processional,
+    few incidents) to 18% (Monza: the lead changes ~10 times between Abreu and Alvarez).
+- **You be the steward** (`src/view/steward.ts`, button "Steward", key `j`, `?steward=1`). On, the
+  Director camera takes you to each stewards' case: 6 s before it the replay starts at 0.5x,
+  following the cars involved; 3 s after it the race pauses on a card: no further action, or
+  warning / 5 s / 10 s / drive-through for one of the cars (in entrant order: the card doesn't
+  say who is under investigation). Your call, then the stewards' verdict and your score out of 100,
+  a running tally ("165 / 300 · 1 of 3 exact") on the card and the caption, Watch again, Skip, then
+  back to the race at its speed. Cases within 2 s are one replay judged one after the other.
+  While it's on, the feed hides the stewards' lines for cases not yet judged; the result's
+  Stewards tab adds your call and score beside each verdict. Cases passed over (skipped ahead,
+  or before turning it on) aren't asked. Checked in the preview: MX-5 Laguna s2 0:43.3 (Walsh 10 s).
+- **Checks**: `tests/view-director.test.ts`: battle scores and place weights; the scoring ladder;
+  [slow] on MX-5 Laguna s2 and safety-car Yas s1: the plan made while computing equals the plan
+  after; shots follow on; a battle shot shorter than its hold only for an incident or a car
+  leaving; every crash on screen when it happens, cut before it; incident shots cut `lead` s
+  before; the 0:43 pile-up is one replay of two cases; every case with a driver under
+  investigation is in the game, known from the logs at its time.
+- **examples-2** (MX-5 Laguna wet): the check now accepts a race ended under the red flag (the
+  winner short of the distance). It still fails, on the next check down, which the old failure
+  hid: a wreck hit at 9:26.5, Weber pulling away at 4 km/h after a spin touches Moreau's wreck
+  4 m ahead (watch list 6). A racecraft fix: it would change races, so not in K.
+- **Open**: the full suite is 369 of 371: three wide (the user's call) and examples-2's wreck hit. Not done: the timeline's marks and the tower's
+  penalty chips still show a track-limits penalty before you've judged it (decided at once, not
+  30 s later); racing incidents (nobody under investigation) aren't in the game (K-Q5).
 
-### Watch list (end of J)
+## Phase K: decisions to adjudicate (the user, 2026-12-08: rule on them after the sprint)
 
-Open with `?scenario=<name>&seed=N`.
+The opening's questions, answered with my recommendation and built that way. When something in the
+director or the steward game looks wrong, it's probably one of these; each is a constant or a few
+lines in `src/view/director.ts` (`DIRECTOR`, `INCIDENT_PRIORITY`) or `src/view/steward.ts`
+(`STEWARD_GAME`, `STEP`).
 
-1. Yas (`f1-constructors-yas`) s2, 0:17–0:22: three abreast into T1 and T2 (Laurent, Hughes,
-   Kowalski) on the wider T1 (14.8 m). Does the road look the width the cars use?
-2. Yas, any seed: the outline's shape. Before T3 (~0:21 into lap 1) and before T16 the road is
-   ~9 m; T12's right edge sits 3.3 m from the centreline (s1 4:18.7 Reyes and 8:33.4 Nakamura run
-   off there). Real, or the outline? If not real, a floor (12 m, the FIA minimum) is one line.
-3. Yas s1, 0:32–0:35: Kowalski and Olsen pass Murphy into T5, the hairpin, now 16.5 m with its
-   inside edge moving out on the approach. Is the hairpin raced the way it looks?
-4. Epic Hyperway MX-5 (`mx5-epic-hyperway`) s1, 0:35–0:40: the pile-up at T2A (Ito squeezes
-   Kowalski, Kowalski spins, Quinn crashes out) where the merged road narrows back to one
-   carriageway. And GT3 (`gt3-epic-hyperway`) s3 9:17 Zhou and 10:07 Xu spin on the new kerbs.
-5. Yas long rain (`f1-constructors-yas-long-rain`) s1: water only on the road, puddles at the
-   real edges. DNFs went 0.75 → 1.3 and yellows doubled. Plausible?
-6. Any Yas or Hyperway race at 1x: edges, kerbs, flag strips and water following the width.
-   Readable?
+- **K-Q1, what makes a battle worth a cut** (medium confidence). Neighbours within 1.0 s,
+  scored (closeness + action) × place weight, so a close fight for P8 (0.2 s) beats a 0.9 s gap
+  for the lead. Not "the lead always wins within 1 s". Why: "within 1 s" alone is most of the
+  field (pairs within 1 s mid-race: Monza 13, MX-5 Laguna 24, Yas 8, GT3 Laguna 7).
+- **K-Q2, how long to hold a shot** (medium-low: taste). A battle at least 8 s; 8–30 s switch only
+  for a battle scoring 1.5× as much; after 30 s for any better one; an incident cuts in at once and
+  holds 6 s after.
+- **K-Q3, cut before an incident or after** (medium-high). Before, by 3 s, from the logs computed
+  ahead (no TV director can); the caption doesn't say what is about to happen. The viewer computes
+  8 s ahead while the director or the game is on, so this holds at any playback speed.
+- **K-Q4, the steward's score** (low-medium: the numbers are made up). Out of 100: exact 100;
+  the right car, 35 off a rung (NFA, warning, 5 s, 10 s, drive-through; 20 s counts as a
+  drive-through); the wrong car 0, even with the right penalty; no further action against a
+  penalty scores by the penalty's size alone (NFA against 5 s: 30).
+- **K-Q5, which cases are in the game** (medium). Every case with a driver under investigation,
+  light touches (NFA) included: knowing when to do nothing is part of it. Cases within 2 s are one
+  replay (safety-car Yas s1 0:43.3 and 0:44.0, Monza s2 0:27.3 and 0:27.9). Racing incidents are
+  left out: one is kept only if something came of it, known 30 s later, so it can't be scheduled
+  from the logs before it happens.
+- **The opening's moments** (from the logs; not watched before posting): MX-5 Laguna s2 0:43.3
+  Walsh 10 s (would you?); safety-car Yas s1 0:43–0:44 (one shot, two cases?); Monza s2 0:27
+  light touches (in the game? should the director cut to a touch nobody lost anything from? it
+  doesn't: K-Q1/Q3's "contact something came of"); Monza s1 0:23–1:36 P2 at 0.02 s against the
+  P4–P10 pack (which to watch?). All on the watch list below.
+
+### Watch list (end of K)
+
+Open with `?scenario=<name>&seed=N`, plus `&cam=director` or `&steward=1`.
+
+1. Monza (`f1-constructors-monza`) s1 `&cam=director`, 0:00–3:00 at 1x: the lead fight (Abreu and
+   Alvarez swap the lead ~10 times) takes most of the shots; P3–P10 get 8 s now and then. Enough of
+   the field? (K-Q1, K-Q2.)
+2. Safety-car Yas s1 `&cam=director`, 0:13–0:23: "Watch Alvarez and Dlamini" 3 s before their
+   contact at 0:17.0, then the contact. Too much warning, too little? (K-Q3.)
+3. MX-5 Laguna (`mx5-cup-laguna-seca`) s2 `&steward=1`: 0:43.3 Walsh and Tanaka (stewards 10 s),
+   0:59.5 Eriksen squeezes Garcia (5 s), 1:59.0 Walsh and Zhou (10 s), 2:19.0 Yilmaz (no further
+   action, a light touch). Is the card readable, the replay long enough, the score fair? (K-Q4.)
+4. Safety-car Yas s1 `&steward=1`, 0:43–0:44: two cases in one replay (Hughes into Kowalski 10 s,
+   Nakamura into Hughes 5 s). And Monza s2 `&steward=1` 0:27.3 / 0:27.9, two light touches. (K-Q5.)
+5. GT3 Laguna (`gt3-laguna-seca`) s1 or Yas s1 `&cam=director`: processional races, battles 96–97%
+   of the time, two incidents. Does it find the races worth watching?
+6. MX-5 Laguna wet (`mx5-cup-laguna-seca-wet`) s1, 9:22–9:27: Moreau crashes out at T11, Weber
+   spins beside him and, pulling away at 9:26.5, touches the wreck (examples-2's failing check).
+
+## The sprint, wrapped up (A–K, 2026-11-24 to 2026-12-08)
+
+A to K are done: racecraft fixes and kerbs (A), racecraft decisions (B), starts and lap 1 (C),
+driving styles and corner lines (D), tyres and fuel (E, E2), real-map tracks (F) and a street
+track (F2), pit stops, strategy and tyre management (G), rain (H), marshalling (I), width along
+the lap (J), the auto-director and You be the steward (K). What each landed is in its commit's
+HANDOFF. Left open, for the user to pick from:
+
+- **To adjudicate**: K's decisions (above), and the watch lists of I, J and K (in their commits).
+- **Failing checks** (2 of 371): three wide, the middle car moves (`racecraft-rules`; the user's
+  call since I); examples-2's wreck hit (watch list 6).
+- **From J**: Yas's outline pinches (~9 m before T3 and T16) unconfirmed; Yas rain races changed
+  most (DNFs 0.75 → 1.3).
+- **From I**: the VSC and the safety car 2 s apart; passes during the red-flag crawl logged as
+  passes; blue flags (first after the sprint).
+- **Standalone** (`docs/PLAN.md` → Feature map): blue flags, run-off from data, real-map tracks
+  beyond the watch tracks with corner names, scenery and track looks, race starts' formation lap,
+  phone layout.
 
 ## Phase F2: what landed (2026-11-30)
 
@@ -357,7 +355,9 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `limAhead`, never `track.width / 2` (that's the nominal width only). Tracks with one width read
   exactly width / 2 everywhere and race as before.
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
-  the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).
+  the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`), and
+  so are the auto-director's plan (`director.ts`) and the steward game's cases and scoring
+  (`steward.ts`, phase K). Cameras: Overview, Follow, Battle, Director (`camera.ts`).
 - **Batch runs** (`src/core/race/batch.ts`, CLI `batch`): one track and lane set, many seeds;
   `runBatch` / `summarize` work in Node and the browser. Use it to tune instead of single races.
   A generated field draws its drivers per seed, so per-driver figures cover only the races each
