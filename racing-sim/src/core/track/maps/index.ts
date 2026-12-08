@@ -23,6 +23,8 @@ export interface MapData {
   width: number;
   /** x0, y0, x1, y1, … in metres. */
   points: number[];
+  /** Phase J: left and right half-widths per point, interleaved (l0, r0, l1, r1, …), where the map has width data. */
+  edges?: number[];
   /** The pit lane (empty: none, as on the Epic Hyperway at its road limits). */
   pit: { points: number[] };
   /** Corner names: metres from the start line to the apex. */

@@ -103,11 +103,12 @@ export function pitGeometry(track: Track): PitGeometry | null {
   }
   // Where the lane clears the road edge, from each end (near the ends the lane is beside the road,
   // so the nearest point on the centreline is the right one).
-  const clear = track.width / 2 + 1.5;
+  // (Phase J: the edge where the lane is, on its side.)
+  const clear = (f: { s: number; d: number }) => track.half(f.s, f.d < 0 ? -1 : 1) + 1.5;
   let kIn = 0, fIn = track.toFrame(xs[0], ys[0]);
-  while (kIn < n - 1 && Math.abs(fIn.d) < clear) fIn = track.toFrame(xs[++kIn], ys[kIn], fIn.s);
+  while (kIn < n - 1 && Math.abs(fIn.d) < clear(fIn)) fIn = track.toFrame(xs[++kIn], ys[kIn], fIn.s);
   let kOut = n - 1, fOut = track.toFrame(xs[kOut], ys[kOut]);
-  while (kOut > kIn && Math.abs(fOut.d) < clear) fOut = track.toFrame(xs[--kOut], ys[kOut], fOut.s);
+  while (kOut > kIn && Math.abs(fOut.d) < clear(fOut)) fOut = track.toFrame(xs[--kOut], ys[kOut], fOut.s);
   const L = track.length;
   const between = (((fOut.s - fIn.s) % L) + L) % L;
   // The limited zone: PIT.zone metres along the garages, which face the start line, so centred on

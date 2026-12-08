@@ -38,10 +38,13 @@ function hashBytes(parts: ArrayBufferView[], text: string): string {
 }
 
 const trackKeys = new WeakMap<Track, string>();
-/** A key for the track's geometry (its nodes and width: everything else follows from them). */
+/** A key for the track's geometry (its nodes and width, or widths along the lap: everything else follows from them). */
 function trackKey(track: Track): string {
   let k = trackKeys.get(track);
-  if (!k) trackKeys.set(track, (k = hashBytes([track.xs, track.ys], `${track.n}|${track.width}|${track.ds}`)));
+  // Phase J: the half-widths only join the key when they vary, so other tracks keep their keys.
+  if (!k) trackKeys.set(track, (k = track.varies
+    ? hashBytes([track.xs, track.ys, track.halfL, track.halfR], `${track.n}|${track.width}|${track.ds}|edges`)
+    : hashBytes([track.xs, track.ys], `${track.n}|${track.width}|${track.ds}`)));
   return k;
 }
 

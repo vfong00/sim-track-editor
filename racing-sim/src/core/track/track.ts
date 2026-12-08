@@ -14,8 +14,8 @@ export interface PitLane {
 
 /**
  * A closed track: evenly spaced centerline samples (spacing `ds`, ~1 m), signed curvature
- * (positive = left turn) and a constant width. Sample i sits at arc length s = i * ds and
- * sample N wraps to sample 0, so there is no seam.
+ * (positive = left turn) and a width: one for the lap, or (phase J) a half-width each side of
+ * every sample. Sample i sits at arc length s = i * ds and sample N wraps to sample 0, so there is no seam.
  */
 export class Track {
   readonly n: number;
@@ -34,8 +34,19 @@ export class Track {
   pit?: PitLane;
   cornerNames?: { turn: string; name?: string; at: number }[];
   attribution?: string;
+  /**
+   * Phase J: half-widths left and right of each sample (positive). A track with one width fills
+   * both with width / 2 and has `varies` false: then every read below returns exactly width / 2,
+   * so it races bit for bit as before. `width` stays the nominal width (the map's median).
+   */
+  readonly halfL: Float64Array;
+  readonly halfR: Float64Array;
+  readonly varies: boolean;
+  /** Widest half-width on each side over the lap. */
+  readonly maxL: number;
+  readonly maxR: number;
 
-  constructor(points: Vec[], readonly width: number) {
+  constructor(points: Vec[], readonly width: number, edges?: { left: ArrayLike<number>; right: ArrayLike<number> }) {
     this.n = points.length;
     this.xs = Float64Array.from(points, (p) => p.x);
     this.ys = Float64Array.from(points, (p) => p.y);
@@ -68,10 +79,56 @@ export class Track {
       const a = (i - h + this.n * 8) % this.n, c = (i + h) % this.n;
       this.curvature[i] = mengerCurvature(this.xs[a], this.ys[a], this.xs[i], this.ys[i], this.xs[c], this.ys[c]);
     }
+    this.varies = !!edges;
+    this.halfL = edges ? Float64Array.from(edges.left) : new Float64Array(this.n).fill(width / 2);
+    this.halfR = edges ? Float64Array.from(edges.right) : new Float64Array(this.n).fill(width / 2);
+    if (this.halfL.length !== this.n || this.halfR.length !== this.n) throw new Error('track edges: one half-width per sample each side');
+    let mL = 0, mR = 0;
+    for (let i = 0; i < this.n; i++) { mL = Math.max(mL, this.halfL[i]); mR = Math.max(mR, this.halfR[i]); }
+    this.maxL = edges ? mL : width / 2;
+    this.maxR = edges ? mR : width / 2;
+  }
+
+  /**
+   * Grids across the road (kerbs, water) span the widest road on the lap: from d = −gridOff, over
+   * gridSpan metres (exactly −width / 2 and width on a track with one width).
+   */
+  get gridOff(): number { return this.varies ? this.maxR : this.width / 2; }
+  get gridSpan(): number { return this.varies ? this.maxL + this.maxR : this.width; }
+
+  /** Half-width on `side` (+1 left, −1 right) at arc length s, linear between samples (exactly width / 2 on a track with one width). */
+  half(s: number, side: number): number {
+    if (!this.varies) return this.width / 2;
+    const h = side > 0 ? this.halfL : this.halfR;
+    const u = this.wrap(s) / this.ds;
+    const i = Math.min(Math.floor(u), this.n - 1);
+    const a = h[i];
+    return a + (h[(i + 1) % this.n] - a) * (u - i);
+  }
+
+  /** Half-width on `side` at sample i. */
+  halfAt(i: number, side: number): number {
+    return this.varies ? (side > 0 ? this.halfL : this.halfR)[i] : this.width / 2;
+  }
+
+  /** The narrower half-width at s (one number for checks that don't know a side). */
+  halfMin(s: number): number {
+    return this.varies ? Math.min(this.half(s, 1), this.half(s, -1)) : this.width / 2;
+  }
+
+  /** Width across the road at s. */
+  widthAt(s: number): number {
+    return this.varies ? this.half(s, 1) + this.half(s, -1) : this.width;
+  }
+
+  /** Is lateral position d past the road edge at s (the car's centre on the grass)? */
+  offEdge(s: number, d: number, margin = 0): boolean {
+    if (!this.varies) return Math.abs(d) > this.width / 2 + margin;
+    return d > this.half(s, 1) + margin || -d > this.half(s, -1) + margin;
   }
 
   /** Resample a dense closed polyline to even spacing (~`spacing` m). */
-  static fromPolyline(dense: Vec[], width: number, spacing = 1): Track {
+  static fromPolyline(dense: Vec[], width: number, spacing = 1, edges?: { left: ArrayLike<number>; right: ArrayLike<number> }): Track {
     const m = dense.length;
     const cum = new Float64Array(m + 1);
     for (let i = 0; i < m; i++) {
@@ -82,6 +139,7 @@ export class Track {
     const n = Math.max(8, Math.round(total / spacing));
     const step = total / n;
     const out: Vec[] = [];
+    const L: number[] = [], R: number[] = [];
     let seg = 0;
     for (let k = 0; k < n; k++) {
       const target = k * step;
@@ -89,8 +147,13 @@ export class Track {
       const a = dense[seg], b = dense[(seg + 1) % m];
       const t = (target - cum[seg]) / (cum[seg + 1] - cum[seg] || 1);
       out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      if (edges) {
+        const j = (seg + 1) % m;
+        L.push(edges.left[seg] + (edges.left[j] - edges.left[seg]) * t);
+        R.push(edges.right[seg] + (edges.right[j] - edges.right[seg]) * t);
+      }
     }
-    return new Track(out, width);
+    return new Track(out, width, edges ? { left: L, right: R } : undefined);
   }
 
   /** Closed periodic spline through control points (drawn tracks), resampled evenly. */
@@ -183,7 +246,8 @@ export class Track {
 
   /** Left (+1) or right (-1) road edge at sample i, for drawing. */
   edge(i: number, side: 1 | -1): Vec {
-    return { x: this.xs[i] + this.nx[i] * side * this.width / 2, y: this.ys[i] + this.ny[i] * side * this.width / 2 };
+    const h = this.halfAt(i, side);
+    return { x: this.xs[i] + this.nx[i] * side * h, y: this.ys[i] + this.ny[i] * side * h };
   }
 
   centerline(): Vec[] {

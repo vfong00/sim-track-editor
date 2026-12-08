@@ -22,7 +22,7 @@ const YELLOW = '#ffd21a', RED = '#ff3b30';
 export function drawFlags(ctx: CanvasRenderingContext2D, cam: View, r: Race, t: number): void {
   const f = flagsAt(r, t), M = r.marshals;
   if (!f || !M) return;
-  const tr = r.track, L = tr.length, half = tr.width / 2;
+  const tr = r.track, L = tr.length;
   const n = M.bounds.length;
   const whole = f.mode === 'vsc' || f.mode === 'red';
   const px = Math.max(1.5, 0.6 * cam.scale);
@@ -39,7 +39,7 @@ export function drawFlags(ctx: CanvasRenderingContext2D, cam: View, r: Race, t: 
     for (const side of [-1, 1]) for (const o of offs) {
       ctx.beginPath();
       for (let s = a; s <= b; s += 8) {
-        const p = tr.toXY(s % L, side * (half + o));
+        const p = tr.toXY(s % L, side * (tr.half(s % L, side) + o));
         const x = cam.ox + p.x * cam.scale, y = cam.oy - p.y * cam.scale;
         if (s === a) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }

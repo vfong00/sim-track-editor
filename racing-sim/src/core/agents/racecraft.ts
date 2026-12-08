@@ -164,6 +164,17 @@ export interface CraftChoice {
  * road width: the cars converge on one apex), else by width, at most three.
  */
 export const SLOW_CORNER = 60;
+/** Phase J: how far ahead (m) a driver judges the road's width for a move, at most (up to the apex). */
+export const ROOM_LOOK = 200;
+/** Phase J: and past the apex, this far into the exit (a car on the inside at the apex needs the road there too). */
+export const ROOM_EXIT = 40;
+/** The road limit (half the usable width) at a corner's apex (phase J), or `here` with no corner. */
+export function apexLim(lanes: LaneSet, corner: Corner | null, here: number): number {
+  if (!lanes.varies) return lanes.lim;
+  if (!corner) return (lanes.limAt(here, 1) + lanes.limAt(here, -1)) / 2;
+  const s = corner.apex * lanes.track.ds;
+  return (lanes.limAt(s, 1) + lanes.limAt(s, -1)) / 2;
+}
 export function cornerRoom(corner: Corner | null, lim: number): number {
   const byWidth = 1 + Math.floor((2 * lim) / (SIDE_GAP + 0.3));
   if (!corner || corner.radius < SLOW_CORNER) return Math.min(2, byWidth);
@@ -256,7 +267,7 @@ export function outsideLine(lanes: LaneSet, corner: Corner, s: number, lineD: nu
   if (x >= -OUTSIDE_FROM && x < -OUTSIDE_FROM + OUTSIDE_EASE) { const u = (x + OUTSIDE_FROM) / OUTSIDE_EASE; w = u * u * (3 - 2 * u); }
   else if (x >= -OUTSIDE_FROM + OUTSIDE_EASE && x <= 0) w = 1;
   else if (x > 0 && x < OUTSIDE_EXIT) { const u = x / OUTSIDE_EXIT; w = 1 - u * u * (3 - 2 * u); }
-  const d = clamp(lineD - corner.dir * OUTSIDE_WIDTH() * w, -lanes.lim, lanes.lim);
+  const d = lanes.clampD(s, lineD - corner.dir * OUTSIDE_WIDTH() * w);
   return d - lineD;
 }
 /** The switchback: the next braking corner turns the other way within SWITCH_REACH m of this one's apex. */
@@ -293,7 +304,7 @@ export function kerbLean(lanes: LaneSet, s: number, lineD: number, use: number):
   if (!(side > 0 ? k.left[i] : k.right[i])) return 0;
   // Only in a real corner: riding the kerb through a flat-out kink gains nothing.
   if (Math.abs(lanes.line.kappa[i]) < 1 / KERB_LEAN_RADIUS) return 0;
-  const room = lanes.lim - Math.abs(lineD);
+  const room = lanes.limAt(s, side) - Math.abs(lineD);
   if (room > EDGE_KEEP + KERB_NEAR_LINE || room <= 0) return 0;
   return side * room * use;
 }
@@ -373,7 +384,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   const { st, craft: cr, driver: drv, plans } = me;
   const { lanes, dt } = ctx;
   const lineD = lanes.lineD(st.s);
-  const lim = lanes.lim;
+  // Road limits here (phase J: they vary along the lap on some tracks; exactly `lanes.lim` on the rest).
+  const limOf = (side: number) => lanes.limAt(st.s, side);
+  const clampHere = (d: number) => lanes.clampD(st.s, d);
   const i = Math.min(Math.floor(st.s / lanes.track.ds), lanes.track.n - 1);
   // The next corner on the map (pace scatter, lap 1), and the next one that needs braking in this
   // car (racecraft): a flat-out kink isn't a corner to attack into or defend (phase D, Laguna T1:
@@ -383,6 +396,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   const ci = ciMap >= 0 ? brakingCorners(plans, ctx.corners, lanes)[ciMap] : -1;
   const corner = ci >= 0 ? ctx.corners[ci] : null;
   const toCorner = corner ? distTo(lanes, st.s, corner.apex) : Infinity;
+  // Room for a move is judged by the road up to the corner and into its exit (phase J; the same as `limOf`
+  // where the width doesn't vary). Past ROOM_LOOK m out, the next ROOM_LOOK m.
+  const limTo = (side: number) => lanes.limAhead(st.s, side, Math.min(toCorner + ROOM_EXIT, ROOM_LOOK));
   // Once-per-corner decisions are once per pass: on to the next corner, forget the last one's.
   // (They were only replaced by a decision at another corner, so a car that gave up a move into
   // Monza T1 never attacked into it again, however big its run: Abreu behind Alvarez, seed 4.)
@@ -446,7 +462,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // (Monza, phase B: 103 → 95 m/s in half a second, beside the car it was passing; rule 1).
   if (st.v > vEnv && flatOut(me, st.delta, depth, ahead)) vEnv = st.v;
   // In the run-off: corner speed ∝ √grip, and the driver's only aim is to get back on the road.
-  const off = offShare(lanes.track, me.d);
+  const off = offShare(lanes.track, st.s, me.d);
   if (off > 0) vEnv *= Math.sqrt(1 - off * (1 - RUNOFF_GRIP));
   // In the braking zone for the next corner: the plan asks to slow down.
   const braking = vEnv < st.v - 1;
@@ -460,10 +476,10 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   if (!cr.lap1Done) {
     // Down to T1: its braking zone, or its approach for a corner taken without braking.
     if (braking || toMapCorner < LAP1_HOLD_TO || st.dist > (Number.isNaN(cr.holdTo) ? lanes.track.length : cr.holdTo) || ctx.neutral || ctx.push) cr.lap1Done = true;
-    else wantDelta = clamp(cr.gridD, -lim, lim) - lineD;
+    else wantDelta = clampHere(cr.gridD) - lineD;
   }
   // Forming up two wide behind the safety car: my column, under the usual side spacing.
-  if (!Number.isNaN(cr.column)) wantDelta = clamp(cr.column, -lim, lim) - lineD;
+  if (!Number.isNaN(cr.column)) wantDelta = clampHere(cr.column) - lineD;
   let started: Mistake | null = null;
   let choice: CraftChoice | undefined;
   const view = { st, d: me.d, model: me.model, plans, lanes, dt, effects };
@@ -501,15 +517,15 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     const ctl: Controls = m.kind === 'lockup'
       ? { vTarget: Math.max(0, st.v - 0.45 * bMax * dt), deltaTarget: st.delta, effects }
       : m.kind === 'power'
-        ? { vTarget: Math.min(vEnv, st.v), deltaTarget: clamp(lineD + st.delta + outward * 1.5, -lim, lim) - lineD, effects }
-        : { vTarget: vEnv * 0.88, deltaTarget: clamp(lineD + outward * lim, -lim, lim) - lineD, effects };
+        ? { vTarget: Math.min(vEnv, st.v), deltaTarget: clampHere(lineD + st.delta + outward * 1.5) - lineD, effects }
+        : { vTarget: vEnv * 0.88, deltaTarget: clampHere(lineD + outward * limOf(outward)) - lineD, effects };
     const tc = trafficControls(view, near, avoidSlowCar(view, near, ctl.deltaTarget).delta, ctl.vTarget, 0.95);
     // Running wide goes past the edge by how sloppy the driver is (Phase 5): a consistent one
     // just uses the kerb, an error-prone one drops wheels on the grass. Only if the traffic
     // rules left the outside edge free (nobody out there).
-    if (m.kind === 'wide' && outward !== 0 && Math.abs(lineD + tc.ctl.deltaTarget - outward * lim) < 0.05) {
+    if (m.kind === 'wide' && outward !== 0 && Math.abs(lineD + tc.ctl.deltaTarget - outward * limOf(outward)) < 0.05) {
       const over = 2 * CAR_WIDTH * (1 - drv.consistency);
-      return { ctl: { ...tc.ctl, deltaTarget: outward * (lim + over) - lineD, runWide: true, effects }, following: tc.following, mistake: started };
+      return { ctl: { ...tc.ctl, deltaTarget: outward * (limOf(outward) + over) - lineD, runWide: true, effects }, following: tc.following, mistake: started };
     }
     return { ctl: { ...tc.ctl, effects }, following: tc.following, mistake: started };
   }
@@ -575,7 +591,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     // it, and every car already committed to passing it. A slow corner or a chicane takes two
     // (Monza T4/T5, four cars into it: the third and fourth only made contact). A class quicker
     // car goes by anywhere.
-    const full = !lapping && contesting(front) > cornerRoom(corner, lim);
+    const full = !lapping && contesting(front) > cornerRoom(corner, apexLim(lanes, corner, st.s));
     // Already side by side into the corner (phase E, the user's Monza s1 ruling on Hughes beside
     // Chen into T11): race for it on the side I'm on, committed, on that side's line. In line mode
     // a car alongside drove the racing line shifted across, far slower into the corner (200 km/h
@@ -618,7 +634,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
         // the outside, so usually it is); the outside needs room beside the leader now. (The
         // inside check was `side·lim − side·d`, which for a right-hander is d − lim: never
         // open, so nobody started an inside move into a right-hander.)
-        const open = corner && side === corner.dir ? side * (side * lim - target.d) >= SIDE_GAP : Math.abs(target.d + side * (SIDE_GAP + 0.3)) <= lim;
+        const open = corner && side === corner.dir ? side * (side * limTo(side) - target.d) >= SIDE_GAP : Math.abs(target.d + side * (SIDE_GAP + 0.3)) <= limTo(side);
         if (!open) continue;
         if (side > 0 ? leftBusy : rightBusy) continue;
         if (slotTaken(front.j, front.gap, target.d, side)) continue;
@@ -664,7 +680,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
       cr.mode = 'line';
     } else if (o) {
       // The leader's line swings across the road; if our side runs out of room, use the other.
-      const room = (side: number) => side * (side * lim - o.d) >= SIDE_GAP;
+      const room = (side: number) => side * (side * limTo(side) - o.d) >= SIDE_GAP;
       const lateOutside = (side: number) => !!corner && ci === cr.corner && side === -corner.dir && corner.radius < 25 && toCorner < OUTSIDE_FROM && !classQuicker(me, cars[cr.other]);
       const busy = (side: number) => ((side > 0 ? leftBusy : rightBusy) && Math.sign(o.dd) !== side) || slotTaken(o.j, o.gap, o.d, side);
       // Tucked in behind until the move can work: on the leader's line and in its tow, closing up
@@ -682,7 +698,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
         const brakingSoon = plans.envelope(ahead + st.v * PULL_LEAD, st.delta, depth.tow, depth.dirty) < st.v - 1;
         // No room for another car into the corner since the move began (a third car came
         // alongside): stay in the tow.
-        const roomFor = classQuicker(me, cars[cr.other]) || ci !== cr.corner || contesting(o) <= cornerRoom(corner, lim);
+        const roomFor = classQuicker(me, cars[cr.other]) || ci !== cr.corner || contesting(o) <= cornerRoom(corner, apexLim(lanes, corner, st.s));
         if (roomFor && cr.plan !== 'cutback' && (run || (brakingSoon && o.gap < DIVE_GAP))) {
           // The leader's line swings across the road; if our side has no room, use the other.
           if ((!room(cr.side) || busy(cr.side)) && room(-cr.side) && !busy(-cr.side)) cr.side = -cr.side;
@@ -700,7 +716,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
       }
       // Committed but not yet level, and the corner has filled up (a car came alongside the
       // target on the other side): back out, there's no room for three.
-      if (cr.commit && corner && ci === cr.corner && toCorner < DIVE_FROM && o.gap > ROOM_LEVEL && !classQuicker(me, cars[cr.other]) && contesting(o) > cornerRoom(corner, lim)) {
+      if (cr.commit && corner && ci === cr.corner && toCorner < DIVE_FROM && o.gap > ROOM_LEVEL && !classQuicker(me, cars[cr.other]) && contesting(o) > cornerRoom(corner, apexLim(lanes, corner, st.s))) {
         cr.mode = 'line';
         cr.gaveUp = ci;
         choice = { role: 'attack', other: cr.other, kind: 'hold', corner: ci };
@@ -794,13 +810,13 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
         // The dive goes for the inside edge, short of any car already alongside there: three wide
         // into Monza T1, the middle car dived for the edge with a car on it and put it off (the
         // user's Ito ruling: not fully ahead, you can't squeeze).
-        let edge = cr.side * lim;
+        let edge = cr.side * limTo(cr.side);
         for (const x of near) {
           if (x.j === cr.other || Math.abs(x.gap) >= ALONGSIDE || Math.abs(x.dd) < 1.2 || Math.sign(x.dd) !== cr.side) continue;
           const keep = x.d - cr.side * SIDE_GAP;
           edge = cr.side > 0 ? Math.min(edge, keep) : Math.max(edge, keep);
         }
-        wantDelta = dive ? edge - lineD : wide ? outsideLine(lanes, corner, st.s, lineD) : clamp(o.d + cr.side * (SIDE_GAP + 0.3), -lim, lim) - lineD;
+        wantDelta = dive ? edge - lineD : wide ? outsideLine(lanes, corner, st.s, lineD) : clampHere(o.d + cr.side * (SIDE_GAP + 0.3)) - lineD;
         relax.commit = cr.other;
         // Brave: brake later while fighting for the corner (not a higher cornering speed). The
         // planned braking leaves a margin (BRAKE_USE ≈ 3% of speed); an average driver uses about
@@ -865,7 +881,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
       // from where the move left us (at Monza T5 a late cover swung 7 m across under braking,
       // into a car already committed to the inside).
       if (braking && Number.isNaN(cr.hold)) cr.hold = st.delta;
-      wantDelta = !Number.isNaN(cr.hold) ? cr.hold : cr.moved && cr.side !== 0 ? clamp(cr.side * (lim - 1), -lim, lim) - lineD : 0;
+      wantDelta = !Number.isNaN(cr.hold) ? cr.hold : cr.moved && cr.side !== 0 ? clampHere(cr.side * (limTo(cr.side) - 1)) - lineD : 0;
     }
   }
   if (cr.mode !== 'defend') cr.hold = NaN;
@@ -873,7 +889,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   if (yieldTo) {
     // My distance from the edge on its side must leave it a car's width and the spacing.
     const side = cars[yieldTo.j].craft.side;
-    const edge = side * lim - side * (SIDE_GAP + 0.3);
+    const edge = side * limTo(side) - side * (SIDE_GAP + 0.3);
     if (side * (edge - (lineD + wantDelta)) < 0) wantDelta = edge - lineD;
   }
 

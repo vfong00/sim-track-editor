@@ -34,9 +34,51 @@ export function curvatureColor(k: number): string {
 /** Pit lane width as drawn (m): the fast lane plus the working lane, roughly. */
 const PIT_WIDTH = 10;
 
+/**
+ * Phase J, a width that varies: the road as strokes along its mid-line (between the two edges),
+ * one per width step of `WIDTH_STEP` m, so each piece is as wide as the road there. (Filling
+ * between the edges breaks where the inner edge of the run-off folds over in a hairpin.)
+ */
+const WIDTH_STEP = 0.1;
+const midCache = new WeakMap<Track, { mx: Float64Array; my: Float64Array; groups: Map<number, number[]> }>();
+function midline(t: Track) {
+  let m = midCache.get(t);
+  if (m) return m;
+  const mx = new Float64Array(t.n), my = new Float64Array(t.n), groups = new Map<number, number[]>();
+  for (let i = 0; i < t.n; i++) {
+    const o = (t.halfL[i] - t.halfR[i]) / 2;
+    mx[i] = t.xs[i] + t.nx[i] * o; my[i] = t.ys[i] + t.ny[i] * o;
+    const j = (i + 1) % t.n;
+    const k = Math.round(Math.max(t.halfL[i] + t.halfR[i], t.halfL[j] + t.halfR[j]) / WIDTH_STEP);
+    const g = groups.get(k);
+    if (g) g.push(i); else groups.set(k, [i]);
+  }
+  midCache.set(t, (m = { mx, my, groups }));
+  return m;
+}
+
 export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line?: TrackPath, sectors: number[] = [], curvature = false): void {
   const X = (x: number) => v.ox + x * v.scale;
   const Y = (y: number) => v.oy - y * v.scale;
+  /** Stroke the road band `extra` metres wider than the road (one stroke with one width; per width step where it varies). */
+  const band = (extra: number) => {
+    if (!t.varies) {
+      ctx.lineWidth = (t.width + extra) * v.scale;
+      loop();
+      return;
+    }
+    const m = midline(t);
+    for (const [k, idx] of m.groups) {
+      ctx.lineWidth = (k * WIDTH_STEP + extra) * v.scale;
+      ctx.beginPath();
+      for (const i of idx) {
+        const j = (i + 1) % t.n;
+        ctx.moveTo(X(m.mx[i]), Y(m.my[i]));
+        ctx.lineTo(X(m.mx[j]), Y(m.my[j]));
+      }
+      ctx.stroke();
+    }
+  };
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const loop = () => {
@@ -46,11 +88,9 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
   };
   // Run-off (grass and gravel) with the barrier along its far side, under the road.
   ctx.strokeStyle = '#8a8f99';
-  ctx.lineWidth = (t.width + 2 * RUNOFF + 0.8) * v.scale;
-  loop();
+  band(2 * RUNOFF + 0.8);
   ctx.strokeStyle = '#1d2a1f';
-  ctx.lineWidth = (t.width + 2 * RUNOFF) * v.scale;
-  loop();
+  band(2 * RUNOFF);
   if (t.pit) {
     // The pit lane (real-map tracks): asphalt beside the run-off, joined under the road at both ends.
     const p = t.pit;
@@ -61,8 +101,7 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
     ctx.stroke();
   }
   ctx.strokeStyle = '#2b2f37';
-  ctx.lineWidth = t.width * v.scale;
-  loop();
+  band(0);
   if (curvature) {
     // Debug view: curvature colouring as edge strips (green straight → red tight).
     ctx.lineWidth = Math.max(1, 0.8 * v.scale);
@@ -91,8 +130,10 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
     {
       // The track's kerbs (the ones the physics uses), whatever line is drawn and whether it is.
       const kerb = surfaceFor(t).kerbs;
-      const off = t.width / 2 - KERB_WIDTH / 2;
-      const at = (i: number, side: number) => ({ x: t.xs[i] + t.nx[i] * side * off, y: t.ys[i] + t.ny[i] * side * off });
+      const at = (i: number, side: number) => {
+        const off = t.halfAt(i, side) - KERB_WIDTH / 2;
+        return { x: t.xs[i] + t.nx[i] * side * off, y: t.ys[i] + t.ny[i] * side * off };
+      };
       ctx.lineWidth = Math.max(1, KERB_WIDTH * v.scale);
       ctx.lineCap = 'butt';
       for (const side of [1, -1] as const) {
@@ -133,7 +174,8 @@ export function drawTrack(ctx: CanvasRenderingContext2D, t: Track, v: View, line
   sectors.forEach((s, k) => {
     const i = Math.round(s / t.ds) % t.n;
     const a = t.edge(i, 1), b = t.edge(i, -1);
-    const ux = (a.x - b.x) / (t.width || 1), uy = (a.y - b.y) / (t.width || 1);
+    const w = t.halfAt(i, 1) + t.halfAt(i, -1);
+    const ux = (a.x - b.x) / (w || 1), uy = (a.y - b.y) / (w || 1);
     const ext = 3;
     ctx.beginPath();
     ctx.moveTo(X(a.x + ux * ext), Y(a.y + uy * ext));

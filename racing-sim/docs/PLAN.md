@@ -113,7 +113,7 @@ agent can run and something visible in the viewer (design rules 7 and 8).
 ## Open questions (answered)
 
 - Car art: still rectangles; open. (Since done: shapes by class and liveries, see Watching.)
-- Track width: constant; varying width is in the feature map.
+- Track width: one per track, or (phase J) a half-width each side per point where a map has the data (Yas, the Epic Hyperway).
 - Player input: not now. Pure simming first; team radio and a campaign belong with a later
   "playability" revamp.
 - Where it runs: local only. Sharing is not a goal (the share link can go).
@@ -231,12 +231,19 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     with `safetyCar: "auto"` react to a stopped car.
   - Debris (the user's idea): contacts and crashes leave debris on the road, which can cause
     punctures (E2's) until marshals clear it, under a yellow.
-- **J. Width that varies along the lap.** M–L (the user, 2026-11-30: don't waste the data F and
-  F2 collected). A width (or a half-width each side) per point instead of one per track, read
-  everywhere the width is now: the racing-line bounds, lanes, off-track, corner room, the viewer.
-  Data: Yas's `area:highway` outline (13–14 m, ~19 at T5 and T9, ~11 at T12), the Epic
-  Hyperway's lanes (7.2 m streets, 15–28 m Northern Lights merged; `BuiltMap.widths`),
-  Silverstone's width tags. Tracks without data race exactly as before (fingerprint check).
+- **J. Width that varies along the lap.** M–L. **Done 2026-12-07.** What landed is in the handoff →
+  "Phase J"; left open: Yas's outline pinches (~9 m before T3 and T16) unconfirmed, Yas rain races
+  changed most. The user's calls on the opening (2026-12-07): one Overpass query for a Silverstone
+  outline (none exists: it stays 15 m); Yas keeps the OSM centreline with a half-width each side
+  (the outline's spikes into run-off filtered, its pinches kept and put on the watch list); the
+  road-limits Hyperway takes each carriageway's own width; the two racecraft checks stay failing
+  and are still the user's call. The user asked whether there is run-off data (not yet: run-off is
+  10 m everywhere; standalone, after the sprint).
+  - A width (or a half-width each side) per point instead of one per track (the user, 2026-11-30:
+    don't waste the data F and F2 collected), read everywhere the width is: the racing-line
+    bounds, lanes, off-track, corner room, marshals, the pit merge, the viewer. Data: Yas's
+    `area:highway` outline, the Epic Hyperway's lanes. Tracks without data race exactly as before
+    (fingerprint check).
 - **K. Auto-director and a first playable mode.** M
   - The director camera follows battles and cuts to incidents.
   - "You be the steward": the director takes you to each incident, you make the call, and it
@@ -427,6 +434,8 @@ Some of this can wait for driving styles. Some of it is logic we can fix now.
     slowest corners, trees elsewhere) and seeded, so a track always looks the same.
   - Cost: draw static scenery once to an offscreen layer per zoom band, so it stays well under
     a millisecond a frame at 20 cars.
+- Run-off from data (the user's question, phase J): barriers and gravel or grass from OSM where
+  mapped, and Yas's paved run-off where its outline opens out, instead of 10 m everywhere. M
 - Auto-director camera: follow the closest live battle (cars within ~1 s for a while), cut to
   an incident as it happens and back. A camera mode next to Follow. M
 - Corner names: an optional `corners` list on the track (name, metres along), shown on the map

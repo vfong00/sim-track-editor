@@ -23,8 +23,8 @@ export type TrackShape =
   | { type: 'drawn'; points: [number, number][]; width?: number }
   /** A PNG data URL of a dark track line on a light background, scaled to `length` metres. */
   | { type: 'png'; image: string; length: number; width?: number; threshold?: number; smoothing?: number; reverse?: boolean; start?: number }
-  /** A real-map track (`src/core/track/maps`, from OpenStreetMap); `width` defaults to the circuit's real one. `hash` is filled in by normalizeTrack, never written. */
-  | { type: 'map'; name: string; width?: number; hash?: string };
+  /** A real-map track (`src/core/track/maps`, from OpenStreetMap); `width` defaults to the circuit's real one. `hash` is filled in by normalizeTrack, never written; so is `real` (phase J: the map's width along the lap, when no width is given). */
+  | { type: 'map'; name: string; width?: number; hash?: string; real?: boolean };
 
 /**
  * A track: its shape, plus timing that doesn't change the shape. `sectors`: where sectors 1 and

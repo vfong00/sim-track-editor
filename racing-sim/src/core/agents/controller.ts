@@ -132,12 +132,12 @@ export function trafficControls(me: DriverView, near: Near[], wantDelta: number,
     // Only a car driving the road follows the line: a slow one (spun, stopped, crawling back) or
     // one in the run-off is taken where it is.
     const oS = st.s + o.gap;
-    const driving = o.v >= Math.max(6, 0.5 * st.v) && Math.abs(o.d) <= lanes.lim;
-    const oAhead = driving ? clamp(lanes.lineD(oS + o.v * SIDE_LOOK) + o.d - lanes.lineD(oS), -lanes.lim, lanes.lim) : o.d;
+    const driving = o.v >= Math.max(6, 0.5 * st.v) && lanes.within(oS, o.d);
+    const oAhead = driving ? lanes.clampD(oS + o.v * SIDE_LOOK, lanes.lineD(oS + o.v * SIDE_LOOK) + o.d - lanes.lineD(oS)) : o.d;
     // Owed exit room: more spacing, and judged where both will be twice as far on as well.
     const owed = o.j === relax.exitRoom;
     const gapO = owed ? SIDE_GAP + EXIT_MARGIN : SIDE_GAP;
-    const far = owed && driving ? clamp(lanes.lineD(oS + o.v * 2 * SIDE_LOOK) + o.d - lanes.lineD(oS), -lanes.lim, lanes.lim) : oAhead;
+    const far = owed && driving ? lanes.clampD(oS + o.v * 2 * SIDE_LOOK, lanes.lineD(oS + o.v * 2 * SIDE_LOOK) + o.d - lanes.lineD(oS)) : oAhead;
     const lineFar = owed ? lanes.lineD(st.s + st.v * 2 * SIDE_LOOK) : lineAhead;
     if (o.dd > 0) {
       if (o.d - gapO - lineD < hi) { hi = o.d - gapO - lineD; hiBy = by; }
@@ -149,12 +149,12 @@ export function trafficControls(me: DriverView, near: Near[], wantDelta: number,
   }
   // Aim within the road, but side spacing wins: a car squeezed onto the grass stays there until
   // there's room to come back (steering back into a car alongside would only lean on it).
-  const eLo = -lanes.lim - lineD, eHi = lanes.lim - lineD;
+  const eLo = -lanes.limAt(st.s, -1) - lineD, eHi = lanes.limAt(st.s, 1) - lineD;
   const onRoad = clamp(wantDelta, eLo, eHi);
   // Looking ahead only tightens the aim; with no room either way it falls back to now.
   if (loAim > hiAim) { loAim = lo; hiAim = hi; }
   let deltaTarget = lo > hi ? st.delta : clamp(onRoad, Math.max(lo, Math.min(loAim, eHi)), Math.min(hi, Math.max(hiAim, eLo)));
-  deltaTarget = clamp(deltaTarget, -lanes.wall - lineD, lanes.wall - lineD);
+  deltaTarget = clamp(deltaTarget, -lanes.wallAt(st.s, -1) - lineD, lanes.wallAt(st.s, 1) - lineD);
   // Squeezed: the spacing rule leaves no room on the road on that side.
   const squeezedBy = lo > hi ? -1 : hi < eLo - 1e-9 ? hiBy : lo > eHi + 1e-9 ? loBy : -1;
   const targetD = lineD + deltaTarget;
@@ -291,7 +291,6 @@ export function hazardSpeed(model: CarModel, fx: Effects, share: number, vEnd: n
  */
 export function avoidSlowCar(me: DriverView, near: Near[], wantDelta: number): { delta: number; hazard: number } {
   const { st, lanes } = me;
-  const lim = lanes.lim;
   const look = 30 + st.v * 3;
   // The nearest slow car ahead in my path, else the nearest one close beside it. In a pile-up
   // two wrecks can sit side by side: steering round the nearer one when it's the other that
@@ -331,7 +330,7 @@ export function avoidSlowCar(me: DriverView, near: Near[], wantDelta: number): {
   function pickSide(cands: number[]): number {
     let best = NaN;
     for (const d of cands) {
-      if (Math.abs(d) > lim) continue;
+      if (!lanes.within(st.s + Math.max(0, haz!.gap), d)) continue;
       // Another slow car (or a car alongside) blocking that side? A slow car only blocks it if it
       // reaches up beside or ahead of me: one wholly behind (another wreck I've already passed)
       // isn't in the way going forward.

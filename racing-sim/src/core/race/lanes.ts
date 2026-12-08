@@ -21,8 +21,13 @@ export function setHitSize(length: number, width: number): void {
   HIT_W = width + 0.2;
 }
 
-/** Sideways limit for the car's centre with the whole body on the road (drivers aim within it). */
-export const dHard = (track: Track) => track.width / 2 - CAR_WIDTH / 2;
+/**
+ * Sideways limit for the car's centre with the whole body on the road (drivers aim within it).
+ * With a width along the lap (phase J) this is the widest; `hardAt` is the limit at a point.
+ */
+export const dHard = (track: Track) => (track.varies ? Math.max(track.maxL, track.maxR) : track.width / 2) - CAR_WIDTH / 2;
+/** The road limit for the car's centre on `side` (+1 left, −1 right) at s, as a magnitude. */
+export const hardAt = (track: Track, s: number, side: number) => (track.varies ? track.half(s, side) - CAR_WIDTH / 2 : dHard(track));
 
 /**
  * Run-off (Phase 5): a strip of grass and gravel this wide beyond each road edge, with a barrier
@@ -33,11 +38,15 @@ export const RUNOFF = 10;
 export const RUNOFF_GRIP = 0.5;
 export const RUNOFF_DRAG = 6;
 /** Furthest the car's centre can go: its side touching the barrier. */
-export const dWall = (track: Track) => track.width / 2 + RUNOFF - CAR_WIDTH / 2;
-/** Share of the car's width beyond the road edge at lateral position d (1 = all four wheels off). */
-export const offShare = (track: Track, d: number) => clamp((Math.abs(d) - dHard(track)) / CAR_WIDTH, 0, 1);
-/** Off the road: the car's centre is past the edge (two wheels or more on the grass). */
-export const isOffRoad = (track: Track, d: number) => Math.abs(d) > track.width / 2;
+export const dWall = (track: Track) => (track.varies ? Math.max(track.maxL, track.maxR) : track.width / 2) + RUNOFF - CAR_WIDTH / 2;
+/** The barrier limit for the car's centre on `side` at s (phase J: the run-off starts at the road edge there). */
+export const wallAt = (track: Track, s: number, side: number) => (track.varies ? track.half(s, side) + RUNOFF - CAR_WIDTH / 2 : dWall(track));
+/** Share of the car's width beyond the road edge at (s, d) (1 = all four wheels off). */
+export const offShare = (track: Track, s: number, d: number) => track.varies
+  ? clamp((Math.abs(d) - hardAt(track, s, d < 0 ? -1 : 1)) / CAR_WIDTH, 0, 1)
+  : clamp((Math.abs(d) - dHard(track)) / CAR_WIDTH, 0, 1);
+/** Off the road: the car's centre is past the edge at s (two wheels or more on the grass). */
+export const isOffRoad = (track: Track, s: number, d: number) => track.offEdge(s, d);
 
 /**
  * Lanes: copies of the racing line shifted sideways by `offset` metres (clamped to the road).
@@ -49,9 +58,16 @@ export class LaneSet {
   readonly line: TrackPath;
   readonly offsets: number[];
   readonly paths: TrackPath[];
+  /**
+   * The road limit for the car's centre (`dHard`): on a track with one width, the limit
+   * everywhere; with a width along the lap (phase J), the widest, and `limAt` and the helpers
+   * below give it at a point. Code that knows where it is uses those.
+   */
   readonly lim: number;
-  /** Barrier limit for the car's centre. */
+  /** Barrier limit for the car's centre (the widest, as `lim`; `wallAt` at a point). */
   readonly wall: number;
+  /** The track's width varies (phase J). */
+  readonly varies: boolean;
   readonly step = 1;
   /** Grip by position on the road (kerbs; rain later). */
   readonly surface: Surface;
@@ -62,6 +78,7 @@ export class LaneSet {
   constructor(readonly track: Track, line?: TrackPath, wet?: { base: LaneSet; surface: Surface }) {
     this.lim = dHard(track);
     this.wall = dWall(track);
+    this.varies = track.varies;
     if (wet) {
       this.line = wet.base.line;
       this.offsets = wet.base.offsets;
@@ -72,7 +89,21 @@ export class LaneSet {
       return;
     }
     this.line = line ?? geometricLine(track);
-    const k = Math.ceil((2 * this.lim) / this.step);
+    // Lanes reach from the line at one edge to the other edge: the widest road on the lap.
+    let span = 2 * this.lim;
+    const lo = new Float64Array(track.n), hi = new Float64Array(track.n);
+    if (track.varies) {
+      span = 0;
+      for (let i = 0; i < track.n; i++) {
+        hi[i] = track.halfL[i] - CAR_WIDTH / 2;
+        lo[i] = -(track.halfR[i] - CAR_WIDTH / 2);
+        span = Math.max(span, hi[i] - lo[i]);
+      }
+    } else {
+      hi.fill(this.lim);
+      lo.fill(-this.lim);
+    }
+    const k = Math.ceil(span / this.step);
     this.offsets = [];
     this.paths = [];
     this.kappas = [];
@@ -83,7 +114,7 @@ export class LaneSet {
         this.paths.push(this.line);
         continue;
       }
-      this.paths.push(pathFromOffsets(track, shiftedLane(this.line.d, off, this.lim, Math.round(LANE_EASE / track.ds))));
+      this.paths.push(pathFromOffsets(track, shiftedLane(this.line.d, off, lo, hi, Math.round(LANE_EASE / track.ds))));
     }
     this.surface = surfaceFor(track);
     this.grips = this.paths.map((p) => Float64Array.from(p.d, (d, i) => this.surface.nodeGrip(i, d)));
@@ -117,7 +148,62 @@ export class LaneSet {
 
   /** Lateral position for offset δ at s (clamped to the road, like the lanes). */
   dAt(s: number, delta: number): number {
-    return clamp(this.lineD(s) + delta, -this.lim, this.lim);
+    return this.clampD(s, this.lineD(s) + delta);
+  }
+
+  /** The road limit for the car's centre on `side` (+1 left, −1 right) at s, as a magnitude (phase J; `lim` on a track with one width). */
+  limAt(s: number, side: number): number {
+    return this.varies ? this.track.half(s, side) - CAR_WIDTH / 2 : this.lim;
+  }
+
+  /** The barrier limit for the car's centre on `side` at s. */
+  wallAt(s: number, side: number): number {
+    return this.varies ? this.track.half(s, side) + RUNOFF - CAR_WIDTH / 2 : this.wall;
+  }
+
+  /** Lateral position d clamped to the road limits at s. */
+  clampD(s: number, d: number): number {
+    return this.varies ? clamp(d, -this.limAt(s, -1), this.limAt(s, 1)) : clamp(d, -this.lim, this.lim);
+  }
+
+  /** Lateral position d clamped to the barriers at s. */
+  clampWall(s: number, d: number): number {
+    return this.varies ? clamp(d, -this.wallAt(s, -1), this.wallAt(s, 1)) : clamp(d, -this.wall, this.wall);
+  }
+
+  /** Is d within the road limits at s (the car's whole body on the road)? */
+  within(s: number, d: number): boolean {
+    return this.varies ? d <= this.limAt(s, 1) && -d <= this.limAt(s, -1) : Math.abs(d) <= this.lim;
+  }
+
+  /** The road limit at the track's nominal width (`lim` on a track with one width): for spacing that holds over a lap, clamped where the road is narrower. */
+  get nominal(): number {
+    return this.varies ? this.track.width / 2 - CAR_WIDTH / 2 : this.lim;
+  }
+
+  /**
+   * The narrowest road limit on `side` from s to `ahead` metres on (phase J): a driver judges
+   * room for a move by the road up to the corner, not where it is now (into Yas T5 the inside edge
+   * comes in 2 m from the braking zone to the apex, and cars dived for where it had been).
+   */
+  limAhead(s: number, side: number, ahead: number): number {
+    if (!this.varies) return this.lim;
+    const t = this.track, n = t.n;
+    if (!this.minTables) this.minTables = [minTable(t.halfR), minTable(t.halfL)];
+    const tab = this.minTables[side > 0 ? 1 : 0];
+    const i0 = Math.min(n - 1, Math.floor((((s % t.length) + t.length) % t.length) / t.ds));
+    const m = Math.min(n, Math.max(1, Math.ceil(Math.max(0, ahead) / t.ds) + 2));
+    // A range on the closed lap: [i0, i0 + m), split at the seam.
+    const q = (a: number, b: number) => { const k = 31 - Math.clz32(b - a); return Math.min(tab[k][a], tab[k][b - (1 << k)]); };
+    const end = i0 + m;
+    const h = end <= n ? q(i0, end) : Math.min(q(i0, n), q(0, end - n));
+    return Math.min(this.limAt(s, side), h - CAR_WIDTH / 2);
+  }
+  private minTables: Float64Array[][] | null = null;
+
+  /** The narrower road limit at s (for checks with no side). */
+  limMin(s: number): number {
+    return this.varies ? Math.min(this.limAt(s, 1), this.limAt(s, -1)) : this.lim;
   }
 
   /** Bilinear sample of per-lane node arrays (one per lane) at (s, δ). */
@@ -202,8 +288,11 @@ export function lineBounds(track: Track, kerbUse = 1): LineBounds {
   const k = surfaceFor(track).kerbs, lim = dHard(track) - EDGE_KEEP, extra = kerbUse * KERB_REACH;
   const lo = new Float64Array(track.n), hi = new Float64Array(track.n);
   for (let i = 0; i < track.n; i++) {
-    hi[i] = lim + (k.left[i] ? extra : 0);
-    lo[i] = -lim - (k.right[i] ? extra : 0);
+    // Phase J: each side's own limit where the width varies.
+    const limL = track.varies ? track.halfL[i] - CAR_WIDTH / 2 - EDGE_KEEP : lim;
+    const limR = track.varies ? track.halfR[i] - CAR_WIDTH / 2 - EDGE_KEEP : lim;
+    hi[i] = limL + (k.left[i] ? extra : 0);
+    lo[i] = -limR - (k.right[i] ? extra : 0);
   }
   return { lo, hi };
 }
@@ -334,13 +423,13 @@ export const LANE_EASE = 40;
  * larger in size than the correction needed at that point, so the lane stays on the road, and
  * it eases in and out over ~4·r instead of kinking.
  */
-function shiftedLane(line: Float64Array, off: number, lim: number, r: number): Float64Array {
+function shiftedLane(line: Float64Array, off: number, lo: Float64Array, hi: Float64Array, r: number): Float64Array {
   const n = line.length;
   const d = new Float64Array(n);
   const over = new Float64Array(n);
   for (let j = 0; j < n; j++) {
     d[j] = line[j] + off;
-    over[j] = d[j] > lim ? lim - d[j] : d[j] < -lim ? -lim - d[j] : 0;
+    over[j] = d[j] > hi[j] ? hi[j] - d[j] : d[j] < lo[j] ? lo[j] - d[j] : 0;
   }
   const sign = off > 0 ? -1 : 1; // corrections all point back toward the centre
   const spread = new Float64Array(n);
@@ -354,8 +443,19 @@ function shiftedLane(line: Float64Array, off: number, lim: number, r: number): F
   }
   smoothPeriodic(spread, r);
   smoothPeriodic(spread, r);
-  for (let j = 0; j < n; j++) d[j] = clamp(d[j] + spread[j], -lim, lim);
+  for (let j = 0; j < n; j++) d[j] = clamp(d[j] + spread[j], lo[j], hi[j]);
   return d;
+}
+
+/** Sparse table of range minima over `a`: level k holds the minimum of a[i .. i + 2^k). */
+function minTable(a: Float64Array): Float64Array[] {
+  const out = [Float64Array.from(a)];
+  for (let k = 1; 1 << k <= a.length; k++) {
+    const prev = out[k - 1], len = a.length - (1 << k) + 1, cur = new Float64Array(len), h = 1 << (k - 1);
+    for (let i = 0; i < len; i++) cur[i] = Math.min(prev[i], prev[i + h]);
+    out.push(cur);
+  }
+  return out;
 }
 
 function smoothPeriodic(a: Float64Array, half: number): void {

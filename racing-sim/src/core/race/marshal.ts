@@ -167,7 +167,8 @@ export class Marshals {
   /** How dangerous a car is where it is now: 0 none, 1 yellow, 2 double yellow. */
   private hazardLevel(c: RaceCar): number {
     if (c.inPit || c.cleared || c.finished) return 0;
-    const half = this.r.track.width / 2, ad = Math.abs(c.d);
+    // The road edge on the car's side, where it is (phase J: the width varies on some tracks).
+    const half = this.r.track.half(c.st.s, c.d < 0 ? -1 : 1), ad = Math.abs(c.d);
     const onRoad = ad < half + CAR_WIDTH / 2;
     if (c.status === 'out') return ad < half + FLAGS.edge ? 2 : 1;
     if (c.status === 'spin' || c.status === 'crash' || c.status === 'stopped') return onRoad ? 2 : 1;
@@ -190,7 +191,7 @@ export class Marshals {
       const p = (k + n - 1) % n;
       if (raw[p] < 1) raw[p] = 1;
     };
-    const half = r.track.width / 2;
+    const half = (s: number, d: number) => r.track.half(s, d < 0 ? -1 : 1);
     // Race control's view: cars out of the race, spinning on the road, debris on the road.
     let outOnRoad = 0, outEdge = 0, cluster = 0;
     const outTimes: number[] = [];
@@ -204,9 +205,10 @@ export class Marshals {
       const ad = Math.abs(c.d);
       if (c.status === 'out') {
         outTimes.push(c.outSince);
-        if (ad < half) outOnRoad++;
-        else if (ad < half + FLAGS.edge) outEdge++;
-      } else if ((c.status === 'spin' || c.status === 'crash' || c.status === 'stopped') && ad < half + CAR_WIDTH / 2) {
+        const h = half(c.st.s, c.d);
+        if (ad < h) outOnRoad++;
+        else if (ad < h + FLAGS.edge) outEdge++;
+      } else if ((c.status === 'spin' || c.status === 'crash' || c.status === 'stopped') && ad < half(c.st.s, c.d) + CAR_WIDTH / 2) {
         const k = this.sector(c.st.s);
         spinIn.set(k, (spinIn.get(k) ?? 0) + 1);
       }
@@ -222,7 +224,7 @@ export class Marshals {
     for (const p of this.debris) {
       if (p.t1 <= t) continue;
       if (t - p.t0 >= DEBRIS.clearAfter) { p.t1 = t; continue; }
-      if (Math.abs(p.d) > half || !shown(p.t0)) continue;
+      if (Math.abs(p.d) > half(p.s, p.d) || !shown(p.t0)) continue;
       mark(p.s, 1);
       const k = this.sector(p.s);
       debrisIn.set(k, (debrisIn.get(k) ?? 0) + 1);
@@ -374,10 +376,12 @@ export class Marshals {
   drop(s: number, d: number, closing: number, cause: number, crash = false): void {
     const n = crash ? DEBRIS.crash : Math.min(DEBRIS.max, 1 + Math.floor((closing - DEBRIS.contact) / DEBRIS.per));
     if (!crash && closing < DEBRIS.contact) return;
-    const L = this.r.track.length, lim = this.r.track.width / 2 + RUNOFF - 0.5;
+    const tr = this.r.track, L = tr.length;
+    // Pieces land between the barriers (each side's, where the piece lands: phase J).
+    const lim = (at: number, side: number) => tr.half(at, side) + RUNOFF - 0.5;
     for (let i = 0; i < n; i++) {
       const ps = s + (this.rng.next() - 0.5) * 2 * DEBRIS.spreadS;
-      const pd = Math.max(-lim, Math.min(lim, d + (this.rng.next() - 0.5) * 2 * DEBRIS.spreadD));
+      const pd = Math.max(-lim(ps, -1), Math.min(lim(ps, 1), d + (this.rng.next() - 0.5) * 2 * DEBRIS.spreadD));
       this.debris.push({ s: ((ps % L) + L) % L, d: pd, t0: this.r.t, t1: Infinity, cause });
     }
   }
@@ -400,8 +404,8 @@ export class Marshals {
       p.t1 = t;
       if (this.rng.next() >= DEBRIS.knock) {
         const side = p.d >= c.d ? 1 : -1;
-        const lim = r.track.width / 2 + RUNOFF - 0.5;
-        this.debris.push({ s: p.s, d: Math.max(-lim, Math.min(lim, p.d + side * (1.5 + 1.5 * this.rng.next()))), t0: t, t1: Infinity, cause: p.cause });
+        const limL = r.track.half(p.s, 1) + RUNOFF - 0.5, limR = r.track.half(p.s, -1) + RUNOFF - 0.5;
+        this.debris.push({ s: p.s, d: Math.max(-limR, Math.min(limL, p.d + side * (1.5 + 1.5 * this.rng.next()))), t0: t, t1: Infinity, cause: p.cause });
       }
       if (hit === -2 && c.punctureRng.next() < DEBRIS.puncture) hit = p.cause;
     }

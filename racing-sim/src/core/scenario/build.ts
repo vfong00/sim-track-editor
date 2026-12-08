@@ -21,13 +21,18 @@ export const TRACK_CODE_VERSION = 2;
 
 export const DEFAULT_WIDTH = 14;
 
-/** A real-map track (phase F): the stored loop, its pit lane and corner names. */
+/**
+ * A real-map track (phase F): the stored loop, its pit lane and corner names. With no `width`,
+ * a map with width data (phase J) gets its width along the lap; a width given makes it one width.
+ */
 export function trackFromMap(name: string, width?: number): Track {
   const m = TRACK_MAPS[name];
   if (!m) throw new Error(`no map called "${name}"`);
   const pts: Vec[] = [];
   for (let i = 0; i < m.points.length; i += 2) pts.push({ x: m.points[i], y: m.points[i + 1] });
-  const track = Track.fromPolyline(pts, width ?? m.width);
+  const e = width === undefined ? m.edges : undefined;
+  const edges = e ? { left: e.filter((_, i) => i % 2 === 0), right: e.filter((_, i) => i % 2 === 1) } : undefined;
+  const track = Track.fromPolyline(pts, width ?? m.width, 1, edges);
   const px = new Float64Array(m.pit.points.length / 2), py = new Float64Array(px.length);
   let len = 0;
   for (let i = 0; i < px.length; i++) {
@@ -49,7 +54,8 @@ export function normalizeTrack(t: TrackSpec): Required<TrackShape> {
   if (t.type === 'drawn') return { type: 'drawn', points: t.points, width };
   if (t.type === 'map') {
     const m = TRACK_MAPS[t.name];
-    return { type: 'map', name: t.name, width: t.width ?? m?.width ?? DEFAULT_WIDTH, hash: m?.hash ?? '' };
+    // Phase J: a map with width data and no width given races its width along the lap (`real`).
+    return { type: 'map', name: t.name, width: t.width ?? m?.width ?? DEFAULT_WIDTH, hash: m?.hash ?? '', real: t.width === undefined && !!m?.edges };
   }
   return { type: 'png', image: t.image, length: t.length, width, threshold: t.threshold ?? 200, smoothing: t.smoothing ?? 6, reverse: t.reverse ?? false, start: t.start ?? 0 };
 }
@@ -77,7 +83,7 @@ export function buildTrack(spec: TrackSpec, image?: ImageData): Track {
   const t = normalizeTrack(spec);
   try {
     if (t.type === 'generated') return checkSectors(spec, generateTrack({ seed: t.seed, width: t.width, complexity: t.complexity }));
-    if (t.type === 'map') return checkSectors(spec, trackFromMap(t.name, t.width));
+    if (t.type === 'map') return checkSectors(spec, trackFromMap(t.name, t.real ? undefined : t.width));
     if (t.type === 'drawn') {
       const pts: Vec[] = t.points.map(([x, y]) => ({ x, y }));
       const track = Track.fromControlPoints(pts, t.width);

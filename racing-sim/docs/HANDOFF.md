@@ -2,12 +2,12 @@
 
 Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone). Fetch first:
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work since Phase 6
-and sprint phases A–I. What landed for each is in git history (the docs at c0417b2 have A–D in
-full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F, G and H in the commits that ended them);
-I's and F2's are below.
+and sprint phases A–J. What landed for each is in git history (the docs at c0417b2 have A–D in
+full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F, G, H and I in the commits that ended
+them); J's and F2's are below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Phase I (marshalling) is built; next phase J**, width that varies along the lap. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+**Phase J (width along the lap) is built; next phase K**, the auto-director and a first playable mode, the sprint's last. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
@@ -59,148 +59,150 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase J (width that varies along the lap). Read `racing-sim/docs/HANDOFF.md`
-> (sprint loop, "Phase I: what landed" and its watch list) and phase J in the sprint section of
-> `racing-sim/docs/PLAN.md`.
+> Racing sprint, phase K (auto-director and a first playable mode), the sprint's last. Read
+> `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase J: what landed" and its watch list) and phase K
+> in the sprint section of `racing-sim/docs/PLAN.md` (and "Auto-director camera" further down it).
 >
-> Goal: a road width (or a half-width each side) per point instead of one per track, read
-> everywhere the width is read now: racing-line bounds, lanes, off-track, corner room, marshal
-> sectors and flags (I's edge and double-yellow tests use the half-width), the pit lane's merge,
-> the viewer. Data: Yas's `area:highway` outline, the Epic Hyperway's lanes (`BuiltMap.widths`),
-> Silverstone's width tags. Tracks without data must race exactly as before (fingerprint check:
-> record `scripts/fingerprint.ts --save` before touching anything).
+> Goal: a Director camera mode next to Overview / Follow / Battle (`src/view/main.ts`, `camMode`)
+> that follows the closest live battle and cuts to incidents as they happen, read only from the
+> race logs (`RaceAt`, events, `Marshals.log`, `Stewards.cases`); and "You be the steward": the
+> director takes you to each stewards' case, you make the call, and it shows how close you were
+> to the stewards' verdict (I's Stewards tab in `src/view/summary.ts` already jumps to each case).
+> K is viewer work: races must not change (fingerprint check: record `scripts/fingerprint.ts
+> --save` first; `batch` against `baselines/phase-j/` should match exactly).
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: what I left open (below),
-> the design, how it's measured (`batch` against `baselines/phase-i/`), and the questions. Start the viewer (`racing-sim-dev`) when
-> posting moments, link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
+> Open with one message (sprint loop step 1) and wait for the user's go: what J left open (below),
+> the design, how it's checked in the preview at 1x, and the questions (what makes a battle worth
+> a cut, how long to hold a shot, how the steward's score works). Start the viewer
+> (`racing-sim-dev`) when posting moments, link them as `?scenario=<name>&seed=N`, and stop it
+> once the user says go.
 >
-> Left open from I: two racecraft checks fail at 4 seeds (three wide, straight braking: the
-> user's call, watch list 6); DNFs up in long and wet races; hits on stopped cars in the rain;
-> the VSC and the safety car 2 s apart; blue flags (after the sprint). Done: varying width on Yas,
-> the Hyperway and Silverstone, unchanged fingerprints elsewhere, tests, `batch`, a watch list,
-> the full suite, K's kickoff.
+> Left open from J and before: Yas's outline pinches (~9 m before T3 and before T16) unconfirmed;
+> Yas rain races changed most (DNFs 0.75 → 1.3); two checks fail (three wide, the user's call
+> since I; the MX-5 Laguna wet example, which ends at a red flag: fix the check); blue flags
+> (after the sprint). Done: the director
+> mode, the steward game, tests for their pure parts, a watch list, the full suite, the sprint's
+> wrap-up in HANDOFF/PLAN.
 
-## Phase I: what landed (2026-12-07)
+## Phase J: what landed (2026-12-07)
 
-Flags, race control and the stewards. On by default (`race.flags: 'off'` replays H). The user's
-rulings are in the sprint section of `docs/PLAN.md` (phase I).
+The road's width along the lap, where the maps have data. The user's calls on the opening are in
+the sprint section of `docs/PLAN.md` (phase J).
 
-- **Marshal sectors and flags** (`Marshals` in `src/core/race/marshal.ts`): sectors split halfway
-  between corner apexes (150 m at least). A spin, crash, stopped car or debris shows a yellow 1.0 s
-  after it happens (`FLAGS.show`). The flag binds a driver 1.0 s later, and only one who entered
-  the sector at least 1 s after it went out (the user's ruling on safety-car Yas s3). Single yellow:
-  0.95 of plan. Double yellow (a car on the road or at its edge): 0.72. Slowing uses 0.55 of the
-  car's braking, looking 300 m into the next sector. No passing under either (see the stewards).
-- **VSC** (a car out at the road edge, 3 cars spinning on the road in one sector, or 4 debris
-  pieces on the road in one sector): every car at 0.62 of plan, changing speed at no more than
-  4 m/s²; out for 20 s at least, with 10 s of "VSC ending". A stop under it is a cheap stop, as
-  under the safety car.
-- **Safety car called by race control**: a car out on the road, or 2 cars out (G's `auto` path is
-  off with flags on). Scripted safety cars still run.
-- **Red flag**: 3 cars out within 15 s, or rain above 1 with the road's mean water over 3 mm for
-  60 s. The field crawls at 0.4 of plan for 8 s, waiting up to 40 s for the pit lane to empty. The
-  stopped time isn't simulated: the weather fast-forwards (`wxOffset`, `wxT`) until it is raceable
-  (rain ≤ 1, water ≤ 2.5 mm, at most 30 min). Cars are placed in grid slots in the order at the
-  red, keeping their lap deficits. Restart: standing (lights), or behind the safety car when wet.
-  If the leader would finish on the restart lap, the race ends at the red. The red flag lifts H's
-  rain cap: `RAIN_MAX` 1.5, and above 1 needs flags on (schema).
-- **Debris** (`DEBRIS`, the user's idea): contacts closing at 4 m/s or more, and barrier crashes,
-  drop 1–6 pieces. Running over a piece punctures a tyre 5% of the time (E2's punctures, "from
-  debris"); the piece is knocked aside or away. Marshals clear what's left 40 s later, under a
-  yellow.
-- **Stewards** (`Stewards` in `src/core/race/stewards.ts`): each case is decided 30 s after the
-  incident, from the race log:
-  - Rear-end: the car behind. Side contact: the car that moved across (by more than 0.5 m/s).
-    Contact within 2 s of a rejoin: the rejoining car. Hitting a car out of the race: only if
-    bound by a double yellow and too fast.
-  - Scale: squeeze 5 s (the off is the squeeze). Collision 5 s, or 10 s if the other car went off,
-    spun or punctured. Victim out of the race: drive-through (20 s added instead if it can't be
-    served or 3 laps or fewer are left). G's unsafe release 5 s. Too fast through a binding double
-    yellow (1.1 × the cap + 1 m/s for 0.5 s) 10 s.
-  - Give-backs: a pass under yellow or the VSC, or a place gained off the road, must be given
-    back. The owing car lifts to 0.88 of its plan. Not given back within max(30 s, a lap): 5 s
-    (10 s under a double yellow). Excused when the passed car is out, pitting, punctured, or slower
-    than 0.6 of its plan (of the VSC pace under the VSC) for 2 s. The 2 s came late: before it, a
-    car braking for a moment behind the one lifting excused nearly every give-back. Each outcome
-    is in the feed ("gives the place back", "needn't give the place back: X is too slow").
-  - Track limits: off the road for under 2 s at 0.85 of plan or more, by the car's own fault, is a
-    strike. Three warnings, then 5 s. Three penalties: the black flag (DSQ). A drive-through not
-    served within 3 laps: the black flag too.
-  - Time penalties are added at the flag: `Race.classification()` (finish time plus penalty,
-    finished / running / dnf / dsq).
-- **Queue braking** (H's open racecraft check, `trafficControls` in `controller.ts`): a car behind
-  one braking harder than 8 m/s² below 40 m/s brakes as for a hazard. At 16 seeds: rear-ends on a
-  braking car 6 → 2, and it passes at its 4 default seeds (0 of 6). A broader version made straight
-  braking (51 → 78) and rule 5 (1 → 9) worse and was dropped.
-- **Viewer** (`src/view/flags.ts`, `summary.ts`): yellow strips along the road edges for a yellow
-  sector (two for a double, dashed all round for the VSC, red for the red flag); debris on the road;
-  VSC / VSC ENDING / RED FLAG banners in the tower; a "+5 s" or DSQ tag in the tower; flag and
-  stewards events in the feed and the timeline. The result panel shows the stewards'
-  classification ("+5 s" by the time, DSQ) and a **Stewards** tab: each decided case with lap,
-  time, driver and verdict; a click jumps the replay to 5 s before it, following the car under
-  investigation. Checked in the preview at MX-5 Laguna s2 and Silverstone storm s1.
-- **Scenario**: `f1-constructors-silverstone-storm` (14 laps; rain from minute 5 at 1.4, easing at
-  minute 11). Seeds 1–2: red flag at 9:48, suspended 8 min, restart behind the safety car. It's in
-  the fingerprint set, which now also hashes the flag log, debris and the stewards' cases.
-- **Batch** (16 seeds against `baselines/phase-h/`; long races 6, wet 8). Flags are on in all of
-  them, plus the queue-braking fix:
-  - MX-5 Laguna: passes −23% (106 → 82), incidents −42%, spins −48%, DNFs 0.94 → 0.38, swap-backs
-    −30% (give-backs and lifting under yellows).
-  - MX-5 heavy rain: passes 180 → 136, incidents 29 → 20.
-  - Contacts down 13–47% in most scenarios.
-  - DNFs up in the long and wet races: Yas long 0.17 → 0.81 (± 0.48), Yas long rain 0 → 0.75, MX-5
-    wet 0.25 → 1.0 (not looked into; watch list 7).
-  - Per race, flags: yellow zones 0.3–9, double yellows 0.3–6, penalties 0.4–4 (MX-5 2.75, Monza
-    2.0). VSC 0.38 and red 0.25 (MX-5 wet), safety car 1.3 (MX-5 wet). Track-limit warnings only at
-    MX-5 (0.38). Black flags 0.06 (Yas long). Hits on a stopped or spinning car: MX-5 wet 3.9, GT3
-    drying 2.5, else ≤ 1.
-  - Saved to `baselines/phase-i/` (16 seeds each), plus the storm scenario (8 seeds).
-- **Checks**: `tests/marshalling.test.ts` [slow]: a red flag and the restart order with a standing
-  start; a yellow for a crash; a drive-through with no stationary time; three penalties → black
-  flag → DSQ; the classification adds penalties and orders by time; every case decided;
-  determinism with flags on; the schema (flags enum, rain above 1 needs flags on). Tests that check
-  other things run with flags off: racecraft rules, the weather drying race, G's `auto` safety car.
-  `view-summary` follows the stewards' classification.
+- **Data** (`scripts/osm-track.ts`, `MapConfig.edges`; stored as `edges` in the map JSON, left and
+  right half-widths per point, interleaved):
+  - **Yas** from its `area:highway` outline (relation 18145580, `tracks/osm/yas-area.json`): each
+    point's normals cast onto the outline, capped at 11 m a side where it opens into run-off or
+    another layout, a running median over ±10 m, then split into a width (a lower envelope that
+    grows by at most 0.1 m a metre, `EDGE_TAPER` a side) and the road's middle (a running mean over
+    ±15 m: the OSM centreline sits up to 3 m off the outline's middle, so the sides differ by
+    metres). The OSM centreline is kept (the user's call: moving it would move the corners and the
+    pit lane). Median 13.3 m (10–90% 11.4–14.6), ~16.5 at T5, ~16.8 at T9, 11–13 through T12–T14,
+    and two pinches of ~9 m: before T3 (700 m) and before T16 (5,000 m), on the watch list.
+    A taper on each side alone (first try) brought Yas T5's inside edge in 2.4 m through the apex,
+    and the OSM centreline's wander made every side "narrow" at 1 m in 50 m (median 12.1 m).
+  - **The Epic Hyperway** (both maps) from the streets' lanes (`roadWidth`, merged across Northern
+    Lights' carriageways on `verona`), half each side, the same envelope. `verona`: median 7.2 m,
+    10–90% 6.9–15.4, 3.6 m where the loop keeps Northern Lights' one-lane carriageway, up to 22 m
+    merged. `verona-strict` (the user's call): each carriageway's own width, 3.6 m on Northern
+    Lights northbound, 7.2 m on most of the rest (it was 3.6 m everywhere); its nominal width is
+    now 7.2 m. New lettered kinks the line finds on the real widths: T2A, T3A, T10A, T10B, T18A on
+    `verona` (the old T18A/B are T18B/C), T6A on `verona-strict` (the old T6A–C are T6B–D).
+  - **Silverstone**: no variation. Its width tags are 15 m on all three tagged ways, and the
+    Overpass query for an outline (approved by the user, 2026-12-07) found only footways and a
+    geoglyph. It stays at 15 m. Monza and Laguna have no data either.
+  - A scenario that gives a width on a map makes it one width again (`trackFromMap`,
+    `normalizeTrack`'s `real`).
+- **Track** (`src/core/track/track.ts`): `halfL` / `halfR` per sample, `varies`, `maxL` / `maxR`,
+  `half(s, side)`, `halfAt(i, side)`, `widthAt(s)`, `offEdge(s, d, margin)`, `gridOff` /
+  `gridSpan` for grids across the road. With one width every read returns exactly `width / 2`, so
+  those tracks race bit for bit as before (fingerprints: 18 of 22 races identical, the 4 that differ
+  are Yas; line store on and off). `tests/track-width-races.test.ts` also races Yas with edges that
+  are all 6.75 m against Yas at 13.5 m: identical, dry, wet and GT3.
+- **Where it's read**:
+  - Lanes (`lanes.ts`): each lane clamped to the road at each point (`shiftedLane` takes per-node
+    bounds); `limAt`, `wallAt`, `clampD`, `clampWall`, `within`, `limMin`, `nominal`; `hardAt`,
+    `wallAt`, `offShare(track, s, d)`, `isOffRoad(track, s, d)`. `lim` / `wall` stay as the widest,
+    for the lane count.
+  - Racing lines: `lineBounds` and `racingLine` per node; the fast line's start held within them.
+    Line-store keys take the edges only when they vary.
+  - Racecraft and the controller: every road limit at the car's point; corner room by the width at
+    the apex (`apexLim`).
+  - **Room for a move is judged by the road ahead** (`limAhead`, `ROOM_LOOK` 200 m, up to the apex
+    plus `ROOM_EXIT` 40 m): the narrowest road limit on that side between here and the corner's
+    exit. Into Yas T5 cars dived for the inside edge where it was and ran out of road at the apex.
+    At 16 seeds, F1 Yas without it: contacts 1.3, incidents 4.3, track-limit warnings 1.1, passes
+    25.3; with it: 0.1, 2.3, 0.4, 23.8.
+  - Off the road, edge holding, the barrier, collisions (`collide.ts`), parking a retired car, the
+    pit lane's merge (`pit.ts`: the lane clears the edge on its side there), the pit approach and
+    exit lines, the grid slots, the safety car's double-file columns (`nominal`).
+  - Marshals: hazard levels, race control's car-out and spin counts, debris on the road and where
+    debris lands (each side's barrier where it lands).
+  - Kerbs and the surface grid (`surface.ts`), road kinds and the water grid (`weather.ts`): the
+    grid spans the widest road; with a width that varies, cells off the road at their node are dead
+    (no water, out of `mean()`, which the red flag reads), the paint is the road's own edge cells,
+    and puddles sit at the node's own edges.
+  - Viewer: the road, run-off and barrier as strokes along the road's middle grouped by width
+    (`midline` in `draw.ts`: filling between the edges breaks where the run-off folds in a
+    hairpin), edge lines, kerbs, sector lines, flag strips (`flags.ts`), water (`weather.ts`).
+    Checked in the preview at Yas.
+- **Batch** (16 seeds against `baselines/phase-i/`):
+  - F1 Yas: passes 29.4 → 23.8 (−19%), contacts 2.2 → 0.1, lap-1 pinches 10.1 → 0.7 (T1 is
+    14.8 m now, on its right), spins 0.7 → 0.2, penalties 0.44 → 0.06, track-limit warnings
+    0 → 0.38, in a train 43% → 47%. Cleaner and more processional.
+  - Yas long: passes 57.9 → 47.8, contacts 8.2 → 2.6, DNFs 0.81 → 0.19 (I's open item), pit lane
+    +3 s (the lane leaves the narrower right edge sooner).
+  - Yas long rain: contacts 11.9 → 5.6, incidents 7.8 → 11.3, DNFs 0.75 → 1.31, yellows 2.9 → 6.2,
+    lap trend +0.22 → −0.48 s, wear spread +71% (water only on the road, puddles at its edges).
+  - Safety-car Yas (GT3): passes 12.7 → 20.0, contacts 2.0 → 3.9, incidents 2.8 → 8.0, hits on
+    a stopped car 0 → 0.63, chaos 0.25 → 0.41.
+  - Every other scenario: the same races as phase I (no width data).
+  - The Epic Hyperway (no baseline; against F2's numbers): MX-5 passes 19.9 → 39.1, contacts
+    1.6 → 3.1, spins 1.5 → 2.0, DNFs 0.3 → 0.2, chaos 0.22 → 0.31, best laps ~2:27; GT3 passes
+    8.4 → 15.5, contacts 0.9 → 0.7, chaos 0.15 → 0.25, best ~2:05. Less processional: the merged
+    road is wide and the streets narrow. Civilian hotlap at the road limits 3:06 → 3:02.7.
+  - Saved to `baselines/phase-j/` (16 seeds each), plus the two Hyperway races.
+- **Checks** (rule checks that read the road edge now read it where the car is: `racecraft-rules`,
+  `incident-helpers`): `tests/track-width.test.ts` (which maps have edges; one width reads exactly
+  width / 2; Yas's profile; the taper and smoothness; every lane, the geometric line and the class
+  line on the road at each point; off the road by the local edge on its side; a scenario width
+  makes it one width); `tests/track-width-races.test.ts` [slow] (offs logged past the local edge,
+  nobody beyond the local barrier, Yas and the Hyperway; the plumbing check above);
+  `tests/maps.test.ts` (the road-limits map's widths).
 - **Open**:
-  - Two racecraft checks fail at their 4 default seeds (with flags off):
-    - Three wide, the middle car moves: 1 of 1, limit 0. Monza s1 2:55.8, Bianchi between Alvarez
-      and Abreu. At 16 seeds it was already 3 of 6 in H; 5 of 6 now.
-    - Straight braking: 18 against a limit of 16. At 16 seeds unchanged (51 → 52).
-    - Both are limits agreed with the user: their call (watch list 6).
-  - Blue flags not built (the user's Q6: first after the sprint).
-  - The VSC and the safety car can come 2 s apart (Silverstone wet s2 17:19).
-  - Passes during the red-flag crawl are logged as passes (the restart order undoes them).
-  - Stewards don't judge the rear-ends and side touches of the racecraft itself beyond the blame
-    rules above (no avoiding-action call).
+  - Yas's pinches (~9 m before T3 and before T16) and T12's right edge 3.3 m from the centreline:
+    the outline's or the real road's? (watch list 2.)
+  - Yas rain races changed most; not looked into beyond the numbers (watch list 5).
+  - The full suite: 358 of 360. Two fail, both already failing at I's commit (11b7d81):
+    - Three wide, the middle car moves (`racecraft-rules`, limit 0; the user's call, I's watch
+      list 6). Straight braking, I's other failing check, passes at its 4 seeds now (Yas changed).
+    - `examples-2`: MX-5 Laguna wet expects the winner to finish all 6 laps, but the race ends
+      at the red flag after 4 (I's "the leader would finish on the restart lap" rule; I didn't
+      report it). The check should allow a race ended at the red.
+  - From I, still open: the VSC and the safety car 2 s apart; passes during the
+    red-flag crawl logged as passes; blue flags (after the sprint).
+  - Run-off is still 10 m everywhere (the user asked, 2026-12-07, whether there's data on it: not
+    yet; Yas's outline seems to include paved run-off where it opens out, and OSM can map barriers
+    and gravel). A standalone item after the sprint.
 
-### Watch list (end of I)
+### Watch list (end of J)
 
-Open with `?scenario=<name>&seed=N`. Open the result panel (r) at the end for the Stewards tab:
-a row jumps to 5 s before the incident.
+Open with `?scenario=<name>&seed=N`.
 
-1. Silverstone storm (`f1-constructors-silverstone-storm`) s1, 9:30–10:15: rain at 1.4, the red
-   flag at 9:48 (standing water), the crawl, then the restart behind the safety car "(suspended 8
-   min)". Kowalski and Garcia pass during the crawl (9:54): harmless (the restart takes the order
-   at the red), but should the crawl allow it at all?
-2. Silverstone wet (`f1-constructors-silverstone-wet`) s2, 17:15–22:00: the VSC for debris, then
-   the safety car 2 s later (2 cars out); Murphy 10 s for not slowing for the double yellow. Should
-   race control go straight to the safety car?
-3. MX-5 Laguna (`mx5-cup-laguna-seca`) s2, the Stewards tab: Walsh 10 s twice (0:43 into Tanaka,
-   1:58 into Zhou), Eriksen 5 s for forcing Garcia off (0:59), two "light touch, no further action"
-   calls. Fair verdicts?
-4. MX-5 Laguna s1, 1:20–1:43: Ruiz passes Ueda under yellow and gives the place back 23 s later.
-   Also 1:32 Laurent and 1:46 Vargas, 5 s each for forcing a car off.
-5. Monza (`f1-constructors-monza`) s1, 10:14 and 11:32: Abreu 5 s twice for forcing Alvarez off
-   in the lead battle. Squeezes or hard racing?
-6. Racecraft checks, the user's call (`tests/racecraft-rules.test.ts`): three wide, the middle car
-   moves at Monza s1 2:55.8 (Bianchi between Alvarez and Abreu; limit 0, 3 of 6 at 16 seeds already
-   in H), and straight braking 18 against 16 at 4 seeds (16 seeds unchanged). Keep the limits and
-   fix, or re-pin?
-7. Hits on a stopped or spinning car: MX-5 heavy rain (`mx5-cup-laguna-seca-wet`) 3.9 a race, GT3
-   drying 2.5. Watch any seed's yellows in the rain: do double yellows slow the cars enough? And
-   DNFs are up in the long and wet races (Yas long 0.81, Yas long rain 0.75, MX-5 wet 1.0).
-8. Any race, effects on: yellow strips, debris on the road after a contact, the +5 s tags in the
-   tower. Readable at 1x?
+1. Yas (`f1-constructors-yas`) s2, 0:17–0:22: three abreast into T1 and T2 (Laurent, Hughes,
+   Kowalski) on the wider T1 (14.8 m). Does the road look the width the cars use?
+2. Yas, any seed: the outline's shape. Before T3 (~0:21 into lap 1) and before T16 the road is
+   ~9 m; T12's right edge sits 3.3 m from the centreline (s1 4:18.7 Reyes and 8:33.4 Nakamura run
+   off there). Real, or the outline? If not real, a floor (12 m, the FIA minimum) is one line.
+3. Yas s1, 0:32–0:35: Kowalski and Olsen pass Murphy into T5, the hairpin, now 16.5 m with its
+   inside edge moving out on the approach. Is the hairpin raced the way it looks?
+4. Epic Hyperway MX-5 (`mx5-epic-hyperway`) s1, 0:35–0:40: the pile-up at T2A (Ito squeezes
+   Kowalski, Kowalski spins, Quinn crashes out) where the merged road narrows back to one
+   carriageway. And GT3 (`gt3-epic-hyperway`) s3 9:17 Zhou and 10:07 Xu spin on the new kerbs.
+5. Yas long rain (`f1-constructors-yas-long-rain`) s1: water only on the road, puddles at the
+   real edges. DNFs went 0.75 → 1.3 and yellows doubled. Plausible?
+6. Any Yas or Hyperway race at 1x: edges, kerbs, flag strips and water following the width.
+   Readable?
 
 ## Phase F2: what landed (2026-11-30)
 
@@ -245,8 +247,8 @@ name, **Track Monster** (the user's; the code still says racing-sim).
   route in the user's order and anticlockwise, every one-way way driven its way at the road
   limits, no anticlockwise loop without the median link, merged width, narrowest width, junction
   radii over 10 m). Maps may have no pit lane (`trackFromMap`).
-- **Open**: width per point (phase J, the user: don't waste Yas's outline or these lanes); the
-  merged Northern Lights centre cuts its bends ~0.4%; GT3 is processional here.
+- **Open**: the merged Northern Lights centre cuts its bends ~0.4%. (Width per point landed in J:
+  both maps race the streets' real widths now, and GT3 is less processional.)
 
 ## Roster styles (with tyres)
 
@@ -349,6 +351,11 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `Race.step`, `redRestart`, drive-throughs in the pit code, `classification()`. Logs:
   `Marshals.log` (each sector's level and the mode over time), `debris`, `Stewards.cases`.
   Scenarios: `race.flags` ('on' by default). The viewer side is `src/view/flags.ts`.
+- **Width along the lap** (phase J): `Track.halfL` / `halfR` per sample where a map has data (Yas,
+  both Hyperway maps; `edges` in the map JSON, built by `scripts/osm-track.ts`). Read through
+  `track.half(s, side)`, `offEdge`, and the lane set's `limAt` / `wallAt` / `clampD` / `within` /
+  `limAhead`, never `track.width / 2` (that's the nominal width only). Tracks with one width read
+  exactly width / 2 everywhere and race as before.
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
   the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).
 - **Batch runs** (`src/core/race/batch.ts`, CLI `batch`): one track and lane set, many seeds;

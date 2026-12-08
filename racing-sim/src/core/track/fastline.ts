@@ -220,7 +220,10 @@ export function fastLine(track: Track, b: LineBounds, judge: LineJudge, iters = 
   // Start lines: the old racing line (kept within these bounds) and the least-bending line.
   let inner = Infinity;
   for (let i = 0; i < track.n; i++) inner = Math.min(inner, b.hi[i], -b.lo[i]);
-  const old = racingLine(track, Math.max(0, track.width / 2 - inner)).d;
+  // Phase J: where the width varies, the old line on the road, then held within these bounds.
+  const old = track.varies
+    ? Float64Array.from(racingLine(track).d, (v, i) => Math.min(b.hi[i], Math.max(b.lo[i], v)))
+    : racingLine(track, Math.max(0, track.width / 2 - inner)).d;
   const bend = bendLine(track, b, old);
   let best: { d: Float64Array; lapTime: number } | null = null;
   for (const start of [old, bend]) {

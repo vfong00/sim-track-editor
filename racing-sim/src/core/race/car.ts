@@ -118,7 +118,7 @@ export function stepCar(st: CarState, ctl: Controls, model: CarModel, lanes: Lan
   const f0 = ctl.effects ?? NO_EFFECTS;
   // Run-off: less grip and extra rolling drag by how much of the car is off the road.
   const lineD0 = lanes.lineD(st.s);
-  const off = offShare(lanes.track, lineD0 + st.delta);
+  const off = offShare(lanes.track, st.s, lineD0 + st.delta);
   toFrame(st, lanes, !!ctl.free);
   // The surface under the tyres on the road (kerbs), and the share of the car in the run-off.
   st.surface = lanes.surface.carGrip(st.s, lineD0 + st.delta);
@@ -173,7 +173,7 @@ export function stepCar(st: CarState, ctl: Controls, model: CarModel, lanes: Lan
   // The barrier at the far side of the run-off.
   st.wall = 0;
   const lineD = lanes.lineD(st.s);
-  const lo = -lanes.wall - lineD, hi = lanes.wall - lineD;
+  const lo = -lanes.wallAt(st.s, -1) - lineD, hi = lanes.wallAt(st.s, 1) - lineD;
   if (st.delta < lo || st.delta > hi) {
     st.wall = Math.abs(st.vDelta);
     st.delta = clamp(st.delta, lo, hi);
@@ -216,7 +216,7 @@ function driveInLane(st: CarState, v0: number, aSide: number, lanes: LaneSet, dt
   if (holdsEdge(ctl, off, edgeWall) && st.slide === 0) {
     const d0 = lineD0 + delta0, moved = lineD + st.delta - d0;
     const side = moved > 0 ? 1 : -1;
-    const uMax = Math.sqrt(2 * EDGE_STOP * Math.max(0, lanes.lim - side * d0));
+    const uMax = Math.sqrt(2 * EDGE_STOP * Math.max(0, lanes.limAt(st.s, side) - side * d0));
     if (side * moved > uMax * dt && runsOff(lanes, st.s, st.delta, side, (Math.abs(moved) / dt) * (Math.abs(moved) / dt / EDGE_STOP + 0.5))) {
       st.delta = d0 + side * uMax * dt - lineD;
       if (st.vDelta * side > 0) st.vDelta = 0;
@@ -235,7 +235,7 @@ function driveInLane(st: CarState, v0: number, aSide: number, lanes: LaneSet, dt
   // the road at zero instead left it carrying the line's drift: when the line stopped running
   // out to the edge, that threw the car back across the road into the car beside it.)
   if (edgeWall || (holdsEdge(ctl, off, false) && st.slide === 0)) {
-    const elo = -lanes.lim - lineD, ehi = lanes.lim - lineD;
+    const elo = -lanes.limAt(st.s, -1) - lineD, ehi = lanes.limAt(st.s, 1) - lineD;
     if (st.delta < elo) { st.delta = elo; if (st.vDelta < 0) st.vDelta = 0; }
     if (st.delta > ehi) { st.delta = ehi; if (st.vDelta > 0) st.vDelta = 0; }
   }
@@ -244,7 +244,7 @@ function driveInLane(st: CarState, v0: number, aSide: number, lanes: LaneSet, dt
 /** Holding offset δ from s for `ahead` metres, does the car pass the road edge on `side`? */
 function runsOff(lanes: LaneSet, s: number, delta: number, side: number, ahead: number): boolean {
   const step = lanes.track.ds;
-  for (let x = 0; x <= Math.min(ahead, 100); x += step) if (side * (lanes.lineD(s + x) + delta) > lanes.lim) return true;
+  for (let x = 0; x <= Math.min(ahead, 100); x += step) if (side * (lanes.lineD(s + x) + delta) > lanes.limAt(s + x, side)) return true;
   return false;
 }
 

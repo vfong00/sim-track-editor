@@ -33,7 +33,6 @@ export const incidentIdx = (r: Race) =>
  * logged off: every excursion must be an incident on record.
  */
 export function unloggedOffTicks(r: Race): string[] {
-  const half = r.track.width / 2;
   const n = r.cars.length;
   // Per car, the time intervals [off, rejoin) of logged excursions (a rejoin's cause is its off).
   const open: [number, number][][] = Array.from({ length: n }, () => []);
@@ -46,7 +45,8 @@ export function unloggedOffTicks(r: Race): string[] {
   r.frames.forEach((f, k) => {
     const t = k * r.dt;
     for (let i = 0; i < n; i++) {
-      if (Math.abs(f[i * FRAME_STRIDE + 1]) <= half + 1e-4) continue;
+      // The edge where the car is (phase J: it varies along the lap on some tracks).
+      if (!r.track.offEdge(f[i * FRAME_STRIDE], f[i * FRAME_STRIDE + 1], 1e-4)) continue;
       if (!open[i].some(([a, b]) => t >= a - r.dt / 2 && t < b + r.dt / 2)) bad.push(`${r.name(i)}@${t.toFixed(2)}`);
     }
   });

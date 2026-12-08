@@ -707,7 +707,8 @@ export class Race {
       // QUALI_RUNUP m back (further cars a run-up apart).
       const s0 = quali ? -QUALI_RUNUP * (idx + 1) : -5 - slot * idx - (rolling ? ROLLING.back : 0);
       const s = ((s0 % track.length) + track.length) % track.length;
-      const d = quali ? lanes.lineD(s) : (idx % 2 === 0 ? 1 : -1) * Math.min(3.2, this.lanes.lim - 1);
+      const gs = idx % 2 === 0 ? 1 : -1;
+      const d = quali ? lanes.lineD(s) : gs * Math.min(3.2, this.lanes.limAt(s, gs) - 1);
       const st = newCarState(s, d - lanes.lineD(s), quali ? plans.speed(s, 0) : rolling ? Math.min(this.rollingSpeed(), plans.speed(s, 0)) : 0, s0);
       const rng = this.rng.fork();
       return {
@@ -1123,7 +1124,7 @@ export class Race {
   private formColumns(): void {
     if (!this.doubleFile() || this.columnsSet) return;
     this.columnsSet = true;
-    this.queue().forEach((c, q) => { c.craft.column = (q % 2 === 0 ? 1 : -1) * RESTART_COLUMN * this.lanes.lim; });
+    this.queue().forEach((c, q) => { c.craft.column = (q % 2 === 0 ? 1 : -1) * RESTART_COLUMN * this.lanes.nominal; });
   }
   private columnsSet = false;
 
@@ -1180,8 +1181,9 @@ export class Race {
         // It keeps rolling at a crawl until it is there (stopping short left slow retirements on
         // the road).
         const side = c.d >= 0 ? 1 : -1;
-        const park = side * Math.max(Math.abs(c.d), this.track.width / 2 + RETIRE_PARK);
-        const parked = Math.abs(c.d) >= this.track.width / 2 + RETIRE_PARK - 0.5;
+        const edge = this.track.half(c.st.s, side);
+        const park = side * Math.max(Math.abs(c.d), edge + RETIRE_PARK);
+        const parked = Math.abs(c.d) >= edge + RETIRE_PARK - 0.5;
         const vTarget = parked ? Math.max(0, c.st.v - 4 * this.dt) : Math.max(Math.min(c.st.v, RETIRE_CRAWL), c.st.v - 4 * this.dt);
         return { vTarget, deltaTarget: park - c.lanes.lineD(c.st.s), runWide: true };
       }
@@ -1246,9 +1248,9 @@ export class Race {
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
     if (this.water) {
       // Tyres push the water off the cells they cross (a drying line forms where the field drives).
-      const w = this.water, half = this.track.width / 2;
+      const w = this.water;
       for (const c of this.cars) {
-        if (c.inPit || c.status === 'out' || Math.abs(c.d) > half) { w.forget(c.idx); continue; }
+        if (c.inPit || c.status === 'out' || this.track.offEdge(c.st.s, c.d)) { w.forget(c.idx); continue; }
         w.clear(c.idx, c.st.s, c.d, c.st.v);
       }
     }
@@ -1437,7 +1439,7 @@ export class Race {
     for (const c of this.cars) {
       const u = c.inPit ? 0 : w.underCar(c.st.s, c.d);
       wx.under[c.idx] = u;
-      if (!c.inPit && c.status === 'run' && Math.abs(c.d) <= this.track.width / 2) c.wetFeel += ((u - c.wetFeel) * this.dt) / WET_FEEL;
+      if (!c.inPit && c.status === 'run' && !this.track.offEdge(c.st.s, c.d)) c.wetFeel += ((u - c.wetFeel) * this.dt) / WET_FEEL;
     }
     // Say what the rain does, in steps (none, light, steady, heavy).
     const said = r < 0.05 ? 0 : r < 0.35 ? 1 : r < 0.7 ? 2 : 3;
@@ -1611,17 +1613,16 @@ export class Race {
   private pitLine(c: RaceCar, ctl: Controls): void {
     const g = this.pitGeom, s = c.strat;
     if (!g || !s) return;
-    const lim = this.lanes.lim;
     if (s.boxing && !c.finished) {
       const toGo = s.entryDist - c.st.dist;
       if (toGo < PIT.approach) {
-        ctl.deltaTarget = g.sideIn * (lim - 0.5) - c.lanes.lineD(c.st.s);
+        ctl.deltaTarget = g.sideIn * (this.lanes.limAt(c.st.s, g.sideIn) - 0.5) - c.lanes.lineD(c.st.s);
         const vIn = capAt(s.cap, g.pIn);
         const b = 0.8 * c.model.maxBrake(c.st.v, 0);
         ctl.vTarget = Math.min(ctl.vTarget, Math.sqrt(vIn * vIn + 2 * b * Math.max(0, toGo)));
       }
     }
-    if (c.st.dist < c.exitHold) ctl.deltaTarget = g.sideOut * (lim - 0.5) - c.lanes.lineD(c.st.s);
+    if (c.st.dist < c.exitHold) ctl.deltaTarget = g.sideOut * (this.lanes.limAt(c.st.s, g.sideOut) - 0.5) - c.lanes.lineD(c.st.s);
   }
 
   /** The team calls the car in at the end of this lap; `plan` is the plan with this stop in it (null: re-plan at the stop). */
@@ -1792,7 +1793,7 @@ export class Race {
   private enterPit(c: RaceCar): void {
     const g = this.pitGeom!, s = c.strat!;
     if (this.marshals?.red) { s.entryDist += this.track.length; return; }
-    if (c.status !== 'run' || c.dnf || c.finished || Math.abs(c.d - g.sideIn * this.lanes.lim) > 3) {
+    if (c.status !== 'run' || c.dnf || c.finished || Math.abs(c.d - g.sideIn * this.lanes.limAt(c.st.s, g.sideIn)) > 3) {
       if (!c.dnf && !c.finished) s.entryDist += this.track.length;
       else s.boxing = '';
       return;
@@ -1938,7 +1939,7 @@ export class Race {
     const st = c.st, dist = P.dist0 + g.between;
     st.dist = dist;
     st.s = ((dist % L) + L) % L;
-    st.delta = g.sideOut * (this.lanes.lim - 0.3) - c.lanes.lineD(st.s);
+    st.delta = g.sideOut * (this.lanes.limAt(st.s, g.sideOut) - 0.3) - c.lanes.lineD(st.s);
     st.vDelta = 0;
     st.acrossRoad = false;
     st.v = P.v;
@@ -2006,7 +2007,7 @@ export class Race {
     const I = INCIDENTS, dt = this.dt;
     for (const c of this.cars) {
       if (c.status === 'out') {
-        const offRoad = Math.abs(c.d) > this.track.width / 2 + CAR_WIDTH;
+        const offRoad = this.track.offEdge(c.st.s, c.d, CAR_WIDTH);
         if (!c.cleared && this.t - c.outSince > (offRoad ? I.clearAfterOff : I.clearAfter)) {
           c.cleared = true;
           this.emit('cleared', [c.idx], `Marshals clear ${this.name(c.idx)}'s car at ${this.cornerName(c.st.s)}`);
@@ -2023,7 +2024,7 @@ export class Race {
         // Steering back onto the road from over the edge, the car's path bends back toward the
         // road, against the corner: the drift goes, quickly (it was drawn nose into the corner
         // while the car turned the other way, equal field seed 1 at T1).
-        const returning = Math.abs(c.d) > this.lanes.lim - 0.2 && c.st.vDelta * Math.sign(c.d) < -0.5;
+        const returning = Math.abs(c.d) > this.lanes.limAt(c.st.s, c.d < 0 ? -1 : 1) - 0.2 && c.st.vDelta * Math.sign(c.d) < -0.5;
         const target = returning ? 0 : DRIFT.max * Math.sqrt(Math.min(1, excess / I.spinFrom)) * Math.sign(c.lanes.kappa(c.st.s, c.st.delta));
         c.drift += (target - c.drift) * Math.min(1, dt * (returning || Math.abs(target) > Math.abs(c.drift) ? DRIFT.rise : DRIFT.fall));
       } else c.drift = 0;
@@ -2062,13 +2063,13 @@ export class Race {
       }
       // Off and back on: off once the centre is past the edge, back on once the whole car is.
       // What put the wheels over the edge is what the off is blamed on.
-      if (Math.abs(c.d) <= this.lanes.lim) c.edgeT = NaN;
+      if (this.lanes.within(c.st.s, c.d)) c.edgeT = NaN;
       else if (Number.isNaN(c.edgeT)) c.edgeT = this.t;
       if (c.offEvent >= 0) {
         const info = this.offInfo.get(i);
         if (info) info.min = Math.min(info.min, c.st.v / Math.max(1, c.plans.envelope(c.st.s, c.st.delta)));
       }
-      if (c.offEvent < 0 && isOffRoad(this.track, c.d)) {
+      if (c.offEvent < 0 && isOffRoad(this.track, c.st.s, c.d)) {
         let cause = this.causeOf(c);
         const near = (t: number) => c.edgeT - t < 1;
         // A smaller slide than a logged moment, or a lean too gentle to log as contact, can still
@@ -2092,7 +2093,7 @@ export class Race {
         if (c.tyre && c.status === 'run' && c.st.v > PUNCTURE.offSpeed && c.punctureRng.next() < PUNCTURE.off) {
           this.puncture(c, `at ${this.cornerName(c.st.s)}`, 'off the road', c.offEvent);
         }
-      } else if (c.offEvent >= 0 && c.status === 'run' && Math.abs(c.d) <= this.lanes.lim) {
+      } else if (c.offEvent >= 0 && c.status === 'run' && this.lanes.within(c.st.s, c.d)) {
         const where = this.events[c.offEvent].text.replace(/^.* off at /, '');
         const pos = this.order().indexOf(i) + 1;
         const rj = this.emit('rejoin', [i], `${this.name(i)} off at ${where}, rejoins P${pos}`, c.offEvent);
@@ -2147,7 +2148,7 @@ export class Race {
    */
   private autoSafetyCar(c: RaceCar): void {
     // With flags on (phase I) race control calls it from what is on track (Marshals.step).
-    if (this.marshals || this.opts.safetyCar !== 'auto' || Math.abs(c.d) > this.track.width / 2 + CAR_WIDTH) return;
+    if (this.marshals || this.opts.safetyCar !== 'auto' || this.track.offEdge(c.st.s, c.d, CAR_WIDTH)) return;
     let why = -1;
     for (let k = this.events.length - 1; k >= 0; k--) {
       const e = this.events[k];
@@ -2448,7 +2449,8 @@ export class Race {
       const c = this.cars[i];
       const dist = base - deficit(c) * L - 5 - this.slot * k;
       const s = ((dist % L) + L) % L;
-      const side = (k % 2 === 0 ? 1 : -1) * Math.min(3.2, this.lanes.lim - 1);
+      const gs = k % 2 === 0 ? 1 : -1;
+      const side = gs * Math.min(3.2, this.lanes.limAt(s, gs) - 1);
       Object.assign(c.st, newCarState(s, side - c.lanes.lineD(s), 0, dist));
       c.d = c.lanes.dOf(s, c.st.delta);
       c.status = 'run';

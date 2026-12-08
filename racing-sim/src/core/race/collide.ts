@@ -40,7 +40,9 @@ const SCRUB = 0.03;
  * whole push.
  */
 export function resolveCollisions(cars: Body[], lanes: LaneSet, edgeWall = false): Contact[] {
+  // The road edge (incidents off) or the barrier; per point where the width varies (phase J).
   const lim = edgeWall ? lanes.lim : lanes.wall;
+  const bound = !lanes.varies ? undefined : (s: number, side: number) => (edgeWall ? lanes.limAt(s, side) : lanes.wallAt(s, side));
   const L = lanes.track.length;
   const out: Contact[] = [];
   const seen = new Set<number>();
@@ -90,10 +92,10 @@ export function resolveCollisions(cars: Body[], lanes: LaneSet, edgeWall = false
         }
         if (A.fixed && B.fixed) continue;
         const push = (alongS ? penS : penD) + 1e-6;
-        const movedA = A.fixed ? 0 : move(A, lanes, -push / 2 * nx, -push / 2 * ny, L, lim);
+        const movedA = A.fixed ? 0 : move(A, lanes, -push / 2 * nx, -push / 2 * ny, L, lim, bound);
         const left = push - movedA;
-        if (!B.fixed) move(B, lanes, left * nx, left * ny, L, lim);
-        else if (left > 1e-6) move(A, lanes, -left * nx, -left * ny, L, lim);
+        if (!B.fixed) move(B, lanes, left * nx, left * ny, L, lim, bound);
+        else if (left > 1e-6) move(A, lanes, -left * nx, -left * ny, L, lim, bound);
       }
     }
     if (!any) break;
@@ -108,11 +110,11 @@ function setVel(st: CarState, along: number, side: number): void {
 }
 
 /** Move a car by (Δs, Δd), respecting the barrier (or the road edge, with incidents off). Returns the distance actually moved. */
-function move(c: Body, lanes: LaneSet, dS: number, dD: number, L: number, lim: number): number {
+function move(c: Body, lanes: LaneSet, dS: number, dD: number, L: number, lim: number, bound?: (s: number, side: number) => number): number {
   c.st.s = (((c.st.s + dS) % L) + L) % L;
   c.st.dist += dS;
   const lineD = (c.lanes ?? lanes).lineD(c.st.s);
-  const d = clamp(c.d + dD, -lim, lim);
+  const d = bound ? clamp(c.d + dD, -bound(c.st.s, -1), bound(c.st.s, 1)) : clamp(c.d + dD, -lim, lim);
   const movedD = d - c.d;
   c.d = d;
   c.st.delta = d - lineD;

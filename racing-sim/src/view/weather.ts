@@ -24,11 +24,11 @@ export function waterIndex(r: Race, t: number): number {
 /** Water depth (mm) in the log entry k under a car at (s, d): the two tyre tracks' mean. */
 export function waterUnder(r: Race, k: number, s: number, d: number): number {
   if (k < 0 || !r.water) return 0;
-  const g = r.waterLog[k].grid, cells = r.water.cells, w = r.track.width;
+  const g = r.waterLog[k].grid, cells = r.water.cells, off = r.track.gridOff;
   const rows = g.length / cells;
   const row = Math.min(rows - 1, Math.max(0, Math.round(((s / r.track.ds) % r.track.n) / LOG_NODES) % rows));
   const at = (x: number) => {
-    const c = Math.floor((x + w / 2) / WATER.cell);
+    const c = Math.floor((x + off) / WATER.cell);
     return c < 0 || c >= cells ? 0 : g[row * cells + c] / 40;
   };
   return (at(d - 0.8) + at(d + 0.8)) / 2;
@@ -41,7 +41,7 @@ function waterPaths(r: Race, k: number): Path2D[] {
   if (!byK) pathCache.set(r, (byK = new Map()));
   const got = byK.get(k);
   if (got) return got;
-  const g = r.waterLog[k].grid, cells = r.water!.cells, t = r.track, w = t.width;
+  const g = r.waterLog[k].grid, cells = r.water!.cells, t = r.track, off = t.gridOff, span = t.gridSpan;
   const rows = g.length / cells, cw = WATER.cell;
   const paths = SHADES.map(() => new Path2D());
   for (let row = 0; row < rows; row++) {
@@ -53,7 +53,7 @@ function waterPaths(r: Race, k: number): Path2D[] {
       let e = c + 1;
       while (e < cells && shadeOf(g[row * cells + e] / 40) === sh) e++;
       if (sh >= 0) {
-        const d0 = -w / 2 + c * cw, d1 = Math.min(w / 2, -w / 2 + e * cw);
+        const d0 = -off + c * cw, d1 = Math.min(span - off, -off + e * cw);
         const a = t.toXY(s0, d0), b = t.toXY(s1, d0), cc = t.toXY(s1, d1), dd = t.toXY(s0, d1);
         const p = paths[sh];
         p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); p.lineTo(cc.x, cc.y); p.lineTo(dd.x, dd.y); p.closePath();

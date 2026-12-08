@@ -35,7 +35,7 @@ const kerbCache = new WeakMap<TrackPath, Kerbs>();
 export function kerbsFor(t: Track, line: TrackPath): Kerbs {
   const hit = kerbCache.get(line);
   if (hit) return hit;
-  const n = t.n, edge = t.width / 2;
+  const n = t.n;
   const look = Math.round(KERB_LOOK / t.ds), ext = Math.round(KERB_EXTEND / t.ds);
   // Tightest centreline curvature near each node.
   const near = new Float64Array(n);
@@ -46,7 +46,7 @@ export function kerbsFor(t: Track, line: TrackPath): Kerbs {
   }
   const left = new Uint8Array(n), right = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const d = line.d[i];
+    const d = line.d[i], edge = t.halfAt(i, d > 0 ? 1 : -1);
     if (Math.abs(d) < edge - KERB_NEAR || near[i] < 1 / KERB_RADIUS) continue;
     const mask = d > 0 ? left : right;
     for (let j = -ext; j <= ext; j++) mask[(i + j + n) % n] = 1;
@@ -75,7 +75,7 @@ export class Surface {
    * its own grid (a wet road, phase H: `wetSurface` in race/weather.ts).
    */
   constructor(readonly track: Track, line: TrackPath | null, copy?: { kerbs: Kerbs; grip: Float32Array }) {
-    this.cells = Math.ceil(track.width / CELL);
+    this.cells = Math.ceil(track.gridSpan / CELL);
     if (copy) {
       this.kerbs = copy.kerbs;
       this.grip = copy.grip;
@@ -83,11 +83,14 @@ export class Surface {
     }
     this.grip = new Float32Array(track.n * this.cells).fill(1);
     this.kerbs = kerbsFor(track, line!);
-    const edge = track.width / 2;
+    const off = track.gridOff;
     for (let i = 0; i < track.n; i++) {
+      // Phase J: each side's own edge (a cell past it is off the road).
+      // (With one width the grid ends at the edge, give or take its last cell: no cap there, as before.)
+      const eL = track.halfAt(i, 1), eR = track.halfAt(i, -1), capL = track.varies ? eL : Infinity, capR = track.varies ? eR : Infinity;
       for (let c = 0; c < this.cells; c++) {
-        const d = -edge + (c + 0.5) * CELL;
-        const onKerb = (this.kerbs.left[i] && d > edge - KERB_WIDTH) || (this.kerbs.right[i] && d < -edge + KERB_WIDTH);
+        const d = -off + (c + 0.5) * CELL;
+        const onKerb = (this.kerbs.left[i] && d > eL - KERB_WIDTH && d <= capL) || (this.kerbs.right[i] && d < -eR + KERB_WIDTH && d >= -capR);
         if (onKerb) this.grip[i * this.cells + c] = KERB_GRIP;
       }
     }
@@ -95,7 +98,9 @@ export class Surface {
 
   /** Grip share at node i, lateral position d (1 off the road: see the class note). */
   at(i: number, d: number): number {
-    const c = Math.floor((d + this.track.width / 2) / CELL);
+    const t = this.track;
+    if (t.varies && (d > t.halfL[i] || -d > t.halfR[i])) return 1;
+    const c = Math.floor((d + t.gridOff) / CELL);
     return c < 0 || c >= this.cells ? 1 : this.grip[i * this.cells + c];
   }
 
@@ -115,8 +120,8 @@ export class Surface {
 
   /** Share of the car's tyre width on a kerb at (s, d), 0–1 (whatever the grip there). */
   kerbShare(s: number, d: number): number {
-    const i = this.node(s), edge = this.track.width / 2;
-    return this.overTyres(d, (w) => ((this.kerbs.left[i] && w > edge - KERB_WIDTH && w <= edge) || (this.kerbs.right[i] && w < -edge + KERB_WIDTH && w >= -edge) ? 1 : 0));
+    const i = this.node(s), eL = this.track.halfAt(i, 1), eR = this.track.halfAt(i, -1);
+    return this.overTyres(d, (w) => ((this.kerbs.left[i] && w > eL - KERB_WIDTH && w <= eL) || (this.kerbs.right[i] && w < -eR + KERB_WIDTH && w >= -eR) ? 1 : 0));
   }
 
   private node(s: number): number {

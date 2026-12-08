@@ -58,6 +58,12 @@ export function centerlinePath(track: Track): TrackPath {
 export function racingLine(track: Track, margin = LINE_MARGIN): TrackPath {
   const n = track.n;
   const lim = Math.max(0, track.width / 2 - margin);
+  // Phase J: each side's limit per node where the width varies (else ±lim everywhere).
+  const hi = new Float64Array(n), lo = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    hi[i] = track.varies ? Math.max(0, track.halfL[i] - margin) : lim;
+    lo[i] = track.varies ? -Math.max(0, track.halfR[i] - margin) : -lim;
+  }
   const d = new Float64Array(n);
   const { xs: cx, ys: cy, nx, ny } = track;
   const X = (i: number) => cx[i] + nx[i] * d[i];
@@ -71,8 +77,8 @@ export function racingLine(track: Track, margin = LINE_MARGIN): TrackPath {
         const ty = (4 * (Y(a) + Y(b)) - (Y(a2) + Y(b2))) / 6;
         // Half steps: a full step on this stencil overshoots and oscillates.
         let v = d[i] + 0.5 * ((tx - X(i)) * nx[i] + (ty - Y(i)) * ny[i]);
-        if (v > lim) v = lim;
-        else if (v < -lim) v = -lim;
+        if (v > hi[i]) v = hi[i];
+        else if (v < lo[i]) v = lo[i];
         d[i] = v;
       }
     }

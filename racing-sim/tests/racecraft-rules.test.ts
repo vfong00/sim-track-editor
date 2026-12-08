@@ -123,7 +123,7 @@ describe('racecraft rules, from the race log [slow]', () => {
               for (let m = k; m < frames && toApex(at(m, b).s) <= 40 && toApex(at(m, b).s) > 0.5; m++) {
                 const Am = at(m, a), Bm = at(m, b);
                 if (Math.abs(gap(Bm, Am)) >= HIT_LEN) break;
-                if (Math.abs(Am.d - Bm.d) < CAR_WIDTH + 0.1 || Math.abs(Am.d) > r.track.width / 2) {
+                if (Math.abs(Am.d - Bm.d) < CAR_WIDTH + 0.1 || r.track.offEdge(Am.s, Am.d)) {
                   bad++;
                   if (seen.length < 5) seen.push(`${label.get(r)} t=${(m * r.dt).toFixed(1)} ${r.name(b)} on ${r.name(a)} at ${c.name}`);
                   break;
@@ -216,7 +216,7 @@ describe('racecraft rules, from the race log [slow]', () => {
               for (let m = k; m < frames && past(at(m, b).s) < 60; m++) {
                 const Am = at(m, a), Bm = at(m, b);
                 if (Math.abs(gap(Bm, Am)) >= HIT_LEN || Am.status !== STATUS.run || Bm.status !== STATUS.run) break;
-                if (Math.abs(Am.d - Bm.d) < CAR_WIDTH + 0.1 || Math.abs(Am.d) > r.track.width / 2) {
+                if (Math.abs(Am.d - Bm.d) < CAR_WIDTH + 0.1 || r.track.offEdge(Am.s, Am.d)) {
                   bad++;
                   if (seen.length < 5) seen.push(`${label.get(r)} t=${(m * r.dt).toFixed(1)} ${r.name(b)} on ${r.name(a)} out of ${c.name}`);
                   break;
@@ -393,12 +393,11 @@ describe('racecraft rules, from the race log [slow]', () => {
     const seen: string[] = [];
     for (const r of races) {
       const { at } = view(r);
-      const edge = r.track.width / 2 + CAR_WIDTH / 2;
       for (const e of r.events) {
         if (e.type !== 'contact' || e.blame === undefined || !/ squeezes /.test(e.text)) continue;
         const pushed = e.cars[0], k = Math.round(e.t / r.dt);
         let off4 = false;
-        for (let m = k; m < Math.min(r.frames.length, k + Math.round(1 / r.dt)) && !off4; m++) off4 = Math.abs(at(m, pushed).d) > edge;
+        for (let m = k; m < Math.min(r.frames.length, k + Math.round(1 / r.dt)) && !off4; m++) { const p = at(m, pushed); off4 = r.track.offEdge(p.s, p.d, CAR_WIDTH / 2); }
         if (!off4) continue;
         bad++;
         if (seen.length < 6) seen.push(`${label.get(r)} t=${e.t.toFixed(1)} ${e.text}`);
@@ -509,8 +508,9 @@ describe('kerbs cost grip', () => {
     expect(cost).toBeGreaterThan(0);
     expect(cost).toBeLessThan(0.01); // 0.7% at Yas, 0.1% at Monza when added
     // At the edge where a kerb runs, half the car is on it: it has 1 − (1 − KERB_GRIP)/2 of its grip.
+    // (The edge at that node: Yas's width varies along the lap since phase J.)
     const i = r.lanes.surface.kerbs.left.indexOf(1);
-    expect(r.lanes.surface.nodeGrip(i, L.lim)).toBeCloseTo(1 - (1 - KERB_GRIP) / 2, 6);
+    expect(r.lanes.surface.nodeGrip(i, r.track.halfAt(i, 1) - CAR_WIDTH / 2)).toBeCloseTo(1 - (1 - KERB_GRIP) / 2, 6);
     expect(r.lanes.surface.nodeGrip(i, 0)).toBe(1);
   });
 });

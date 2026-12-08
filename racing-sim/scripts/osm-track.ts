@@ -54,6 +54,13 @@ export interface MapConfig {
   /** Width in metres when the loop's ways carry no `width` tag, and where it came from. */
   width: number;
   widthSource: string;
+  /**
+   * Width along the lap (phase J): `outline` casts each point's normals onto an `area:highway`
+   * multipolygon (file in `tracks/osm/`, relation id), each side capped at `maxHalf`; `lanes`
+   * takes streets' widths from their lanes (`roadWidth`, merged across a divided road), half each
+   * side. Either way each side is then a lower envelope changing by at most `EDGE_TAPER` a metre.
+   */
+  edges?: { outline?: { osm: string; relation: number; maxHalf: number }; lanes?: true };
   /** Gaussian sigma in metres (after the spline). */
   sigma: number;
   /** Mapping tolerance (m): the centreline is the smoothest path within ±this of the mapped one (0: off). */
@@ -95,6 +102,7 @@ export const MAPS: Record<string, MapConfig> = {
     loop: [168477013, 1469184731, 1469184732, 188337196, 1255169703, 1255169704],
     pit: [176695254, 176695255, 176695253],
     width: 13.5, widthSource: 'OSM area:highway outline (relation 18145580): median 13.5 m, 13–14 m on most of the lap, ~19 m at T5 and T9, ~11 m at T12',
+    edges: { outline: { osm: 'yas-area', relation: 18145580, maxHalf: 11 } },
     sigma: 0, corridor: 1.5, after: 3,
     start: 786, startSource: "the traced track's start line, carried over by fitting the trace onto the OSM loop",
     corners: [
@@ -175,17 +183,22 @@ export const MAPS: Record<string, MapConfig> = {
     pit: [],
     pitLane: { from: 5444, to: 270, offset: -14, ramp: 60, source: 'invented: no pit lane on these streets; placed by hand beside the Epic Lane straight, on the outside' },
     width: 11, widthSource: 'the lap\'s mean road width from OSM lanes (3.6 m a lane, 1.5 m a bike lane; no width tags): 7.2 m on Hubble, Milky Way and Epic (wider at turn lanes), 15–28 m on Northern Lights with both carriageways and the island merged; 11.1 m mean',
+    edges: { lanes: true },
     sigma: 0, corridor: 1.5, after: 3,
     start: 3150, startSource: 'chosen: the middle of the Epic Lane straight (the longest), between the invented pit lane\'s ends',
     // Invented numbering (no real circuit): every corner the race counts, in lap order; the
     // junctions named, the rest named by the user (local names, 2026-11-30).
     // Kinks the race also counts as corners take the turn before them and a letter (as Laguna's T8A).
     corners: [
-      { turn: 'T18A', at: 285 },
-      { turn: 'T18B', at: 434 },
+      { turn: 'T18B', at: 285 },
+      { turn: 'T18C', at: 434 },
       { turn: 'T1', name: 'Northern Lights', at: 496 },
       { turn: 'T2', name: 'The Split', at: 733 },
+      // Phase J: on the real widths (7.2 m where the loop keeps one carriageway) the line finds
+      // these bends' apexes further on, and two kinks on Milky Way and one on Epic Lane.
+      { turn: 'T2A', at: 856 },
       { turn: 'T3', name: 'Staff Park B', at: 1348 },
+      { turn: 'T3A', at: 1632 },
       { turn: 'T4', name: 'Jabberwocky', at: 1909 },
       { turn: 'T4A', at: 2535 },
       { turn: 'T5', name: 'Hubble', at: 2612 },
@@ -195,6 +208,8 @@ export const MAPS: Record<string, MapConfig> = {
       { turn: 'T8', at: 3247 },
       { turn: 'T9', name: 'Hubble Bend', at: 3436 },
       { turn: 'T10', name: 'Abyss', at: 3497 },
+      { turn: 'T10A', at: 3674 },
+      { turn: 'T10B', at: 3945 },
       { turn: 'T11', name: 'Deep Space', at: 4019 },
       { turn: 'T12', name: 'UGM', at: 4328 },
       { turn: 'T13', name: 'Milky Way', at: 4568 },
@@ -203,6 +218,7 @@ export const MAPS: Record<string, MapConfig> = {
       { turn: 'T16', at: 5008 },
       { turn: 'T17', at: 5107 },
       { turn: 'T18', name: 'Epic', at: 5163 },
+      { turn: 'T18A', at: 5422 },
     ],
   },
   // The same loop at the real road limits (F2, the user's ask: a hotlap map): each road's own
@@ -214,7 +230,8 @@ export const MAPS: Record<string, MapConfig> = {
     junctionGap: 30,
     minRadius: 10,
     pit: [],
-    width: 3.6, widthSource: 'the narrowest real road on the lap: one 3.6 m lane (OSM lanes=1, 12 ft lanes) on Northern Lights Road northbound',
+    width: 7.2, widthSource: 'each carriageway’s own width from OSM lanes along the lap (phase J; 3.6 m a lane): 3.6 m where Northern Lights Road northbound has one lane, 7.2 m on most streets; the median, 7.2 m, if the scenario sets no width (before J: 3.6 m everywhere, the narrowest)',
+    edges: { lanes: true },
     sigma: 0, corridor: 1.5, after: 3,
     start: 3154, startSource: "verona's start line (the middle of the Epic Lane straight), projected onto this loop",
     // Verona's turns where this loop has them; at 3.6 m every wiggle is a corner the race counts,
@@ -231,9 +248,10 @@ export const MAPS: Record<string, MapConfig> = {
       { turn: 'T4A', at: 2564 },
       { turn: 'T5', name: 'Hubble', at: 2627 },
       { turn: 'T6', name: 'Baby Corkscrew', at: 2859 },
-      { turn: 'T6A', at: 3018 },
-      { turn: 'T6B', at: 3045 },
-      { turn: 'T6C', at: 3064 },
+      { turn: 'T6A', at: 2934 }, // phase J: found on the carriageway's real width
+      { turn: 'T6B', at: 3018 },
+      { turn: 'T6C', at: 3045 },
+      { turn: 'T6D', at: 3064 },
       { turn: 'T7', name: 'Overflow', at: 3151 },
       { turn: 'T8', at: 3274 },
       { turn: 'T9', name: 'Hubble Bend', at: 3457 },
@@ -518,6 +536,8 @@ export interface BuiltMap {
   widthTags: { width: number; metres: number }[];
   /** Streets: the road's width at each 1 m point before smoothing (real lanes, or merged across a divided road). */
   widths?: number[];
+  /** Phase J: half-widths left and right of each point (race direction), where the map has width data (`MapConfig.edges`). */
+  edges?: { left: number[]; right: number[] };
   /** Where each loop way starts, metres along the loop (from the start line). */
   wayStarts: { id: number; name: string; s: number }[];
   /** Map a raw OSM point into this map's frame (projection, rotation and length scaling). */
@@ -654,6 +674,7 @@ export function buildMap(name: string, override: Partial<MapConfig> = {}): Built
     });
   let pts = gauss(resample(centripetal(nodes, true), true, 1), cfg.sigma, true);
   let widths: number[] | undefined;
+  let widthPts: V[] = [];
   if (routed) {
     // Each 1 m point's way: the nearest node's run.
     const runAt: number[] = [];
@@ -671,6 +692,7 @@ export function buildMap(name: string, override: Partial<MapConfig> = {}): Built
       widths = merged.width.map((v, i) => (Number.isNaN(v) ? widths![i] : v));
       pts = resample(gauss(merged.pts, 4, true), true, 1); // the shift fades in over 10 m: smooth its ends
     }
+    widthPts = pts;
     if (cfg.minRadius) pts = filletCorners(pts, cfg.minRadius);
   }
   const before = routed ? length(pts, true) : length(resample(centripetal(nodes, true), true, 1), true);
@@ -695,8 +717,28 @@ export function buildMap(name: string, override: Partial<MapConfig> = {}): Built
   const pitPts = pit ? gauss(resample(centripetal(pit.pts.map(xy), false), false, 1), 2, false).map(scale)
     : cfg.pitLane ? inventPit(pts, cfg.pitLane) : [];
   const hasPit = pitPts.length > 1;
+  let edges: { left: number[]; right: number[] } | undefined;
+  if (cfg.edges?.outline) {
+    const o = cfg.edges.outline;
+    const area = JSON.parse(readFileSync(join(ROOT, 'tracks/osm', `${o.osm}.json`), 'utf8')) as { elements: { id: number; members?: { geometry?: LatLon[] }[] }[] };
+    const rel = area.elements.find((e) => e.id === o.relation);
+    if (!rel?.members) throw new Error(`${name}: no outline relation ${o.relation} in ${o.osm}.json`);
+    const segs = rel.members.flatMap((mm) => { const g = (mm.geometry ?? []).map((p) => scale(xy(p))); return g.slice(1).map((b, i) => ({ a: g[i], b })); });
+    const raw = outlineEdges(pts, segs, o.maxHalf);
+    // The width tapers; the road's middle (the OSM centreline wanders inside the outline by
+    // metres) is only smoothed. Each side is then the middle ± half the width.
+    const L = runningMedian(raw.left, OUTLINE_MEDIAN), R = runningMedian(raw.right, OUTLINE_MEDIAN);
+    const width = taperEnvelope(L.map((l, i) => l + R[i]), 2 * EDGE_TAPER);
+    const mid = runningMean(L.map((l, i) => (l - R[i]) / 2), OUTLINE_MID);
+    edges = { left: width.map((w, i) => round2(w / 2 + mid[i])), right: width.map((w, i) => round2(w / 2 - mid[i])) };
+  } else if (cfg.edges?.lanes && widths) {
+    // Each final point takes the width of the nearest point the widths were worked out on.
+    const src = widthPts.map(scale), w = widths;
+    const half = pts.map((p) => { let bi = 0, bd = Infinity; for (let i = 0; i < src.length; i++) { const d = (src[i].x - p.x) ** 2 + (src[i].y - p.y) ** 2; if (d < bd) { bd = d; bi = i; } } return w[bi] / 2; });
+    edges = { left: taperEnvelope(half), right: taperEnvelope(half) };
+  }
   return {
-    widths,
+    widths, edges,
     name, title: cfg.title, width: cfg.width, length: length(pts, true), points: pts, pit: pitPts,
     pitEntry: hasPit ? project(pts, pitPts[0]) : null, pitExit: hasPit ? project(pts, pitPts[pitPts.length - 1]) : null,
     rawLength, gaps: loop.gaps, widthTags,
@@ -705,6 +747,80 @@ export function buildMap(name: string, override: Partial<MapConfig> = {}): Built
       : (cfg.loop ?? []).map((id) => { const w = ways.get(id)!; return { id, name: w.tags?.name ?? '', s: project(pts, scale(xy(w.geometry[0]))).s }; }),
     place: (p) => scale(xy(p)),
   };
+}
+
+/**
+ * Most a road edge moves in or out per metre along the lap as the road widens or narrows (phase
+ * J): 1 m in 20 m (the width at twice that). An outline's road middle moves by its smoothing alone.
+ */
+export const EDGE_TAPER = 0.05;
+
+/**
+ * Distance from each point of a closed loop to the outline along its left and right normals,
+ * capped at `maxHalf` (where the outline opens into run-off, a pit lane or another layout).
+ */
+export function outlineEdges(pts: V[], segs: { a: V; b: V }[], maxHalf: number): { left: number[]; right: number[] } {
+  const n = pts.length, left: number[] = [], right: number[] = [];
+  const ray = (p: V, dx: number, dy: number) => {
+    let best = maxHalf;
+    for (const { a, b } of segs) {
+      const ex = b.x - a.x, ey = b.y - a.y, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((a.x - p.x) * ey - (a.y - p.y) * ex) / den, u = ((a.x - p.x) * dy - (a.y - p.y) * dx) / den;
+      if (t > 0 && u >= 0 && u <= 1 && t < best) best = t;
+    }
+    return best;
+  };
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y), tx = (b.x - a.x) / l, ty = (b.y - a.y) / l;
+    left.push(ray(pts[i], -ty, tx));
+    right.push(ray(pts[i], ty, -tx));
+  }
+  return { left, right };
+}
+
+/** Half-window (points, 1 m apart) of the running median taken over an outline's rays: a single ray through a gap or onto a stray node is noise. */
+export const OUTLINE_MEDIAN = 10;
+
+/** Half-window (points) of the running mean over the road's middle (an outline's): its offset from the centreline changes smoothly. */
+export const OUTLINE_MID = 15;
+
+/** Running mean over ±`half` points of a closed loop's profile. */
+export function runningMean(h: number[], half: number): number[] {
+  const n = h.length, out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let s = 0;
+    for (let k = -half; k <= half; k++) s += h[(i + k + n) % n];
+    out.push(s / (2 * half + 1));
+  }
+  return out;
+}
+
+/** Running median over ±`half` points of a closed loop's profile. */
+export function runningMedian(h: number[], half: number): number[] {
+  const n = h.length, out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const w: number[] = [];
+    for (let k = -half; k <= half; k++) w.push(h[(i + k + n) % n]);
+    w.sort((a, b) => a - b);
+    out.push(w[half]);
+  }
+  return out;
+}
+
+/**
+ * The largest profile under `h` (closed loop, 1 m points) whose slope is at most `EDGE_TAPER`:
+ * narrow points stay, and the road widens no faster than the taper (an outline opening into
+ * run-off over a few metres only widens it gradually), so a lane never steps sideways.
+ */
+export function taperEnvelope(h: number[], taper = EDGE_TAPER): number[] {
+  const n = h.length, e = h.slice();
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < 2 * n; i++) { const k = i % n, p = (k - 1 + n) % n; e[k] = Math.min(e[k], e[p] + taper); }
+    for (let i = 2 * n; i >= 0; i--) { const k = i % n, q = (k + 1) % n; e[k] = Math.min(e[k], e[q] + taper); }
+  }
+  return e.map(round2);
 }
 
 function round2(v: number): number { return Math.round(v * 100) / 100; }
@@ -721,6 +837,8 @@ function writeMap(m: BuiltMap): void {
     points: flat(m.points),
     pit: { points: flat(m.pit) },
     corners: cfg.corners,
+    // Phase J: left and right half-widths per point, interleaved (only maps with width data).
+    ...(m.edges ? { edges: m.edges.left.flatMap((l, i) => [round2(l), round2(m.edges!.right[i])]) } : {}),
   };
   const hash = createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 12);
   const dir = join(ROOT, 'src/core/track/maps');
@@ -740,6 +858,10 @@ function report(m: BuiltMap): void {
   if (m.widths) {
     const w = [...m.widths].sort((a, b) => a - b), q = (f: number) => w[Math.floor(f * (w.length - 1))].toFixed(1);
     console.log(`  road width: mean ${(w.reduce((a, v) => a + v, 0) / w.length).toFixed(1)} m, median ${q(0.5)}, 10–90% ${q(0.1)}–${q(0.9)}, min ${q(0)}, max ${q(1)}`);
+  }
+  if (m.edges) {
+    const e = m.edges, w = e.left.map((l, i) => l + e.right[i]).sort((a, b) => a - b), q = (f: number) => w[Math.floor(f * (w.length - 1))].toFixed(1);
+    console.log(`  edges (phase J): width median ${q(0.5)} m, 10–90% ${q(0.1)}–${q(0.9)}, min ${q(0)}, max ${q(1)}`);
   }
 }
 

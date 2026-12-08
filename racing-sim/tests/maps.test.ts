@@ -133,10 +133,18 @@ describe('street tracks: the Epic Hyperway', () => {
     expect(byId.size).toBe(ways.length);
   });
 
-  it('at the road limits the width is the narrowest lane on the lap', () => {
+  it('at the road limits each carriageway has its own width along the lap (phase J; one lane at the narrowest)', () => {
     const m = buildMap('verona-strict');
-    expect(m.width).toBe(Math.min(...m.widths!));
-    expect(m.width).toBe(3.6);
+    expect(Math.min(...m.widths!)).toBe(3.6);
+    const t = buildTrack({ type: 'map', name: 'verona-strict' });
+    expect(t.varies).toBe(true);
+    let narrow = 0;
+    for (let i = 0; i < t.n; i++) if (t.halfL[i] + t.halfR[i] < 3.7) narrow++;
+    // Northern Lights northbound's single lane, and no narrower anywhere.
+    expect(narrow / t.n).toBeGreaterThan(0.1);
+    for (let i = 0; i < t.n; i++) expect(t.halfL[i] + t.halfR[i]).toBeGreaterThanOrEqual(3.6 - 1e-9);
+    // Without data a scenario's width still makes it one width everywhere.
+    expect(buildTrack({ type: 'map', name: 'verona-strict', width: 3.6 }).varies).toBe(false);
   });
 
   it('every junction corner is rounded to a real radius, not left as two centrelines meeting at a point', () => {

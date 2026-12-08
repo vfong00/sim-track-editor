@@ -135,17 +135,31 @@ const kindCache = new WeakMap<Track, Uint8Array>();
 export function roadKinds(track: Track, base: Surface, line: TrackPath): Uint8Array {
   let k = kindCache.get(track);
   if (k) return k;
-  const cells = base.cells, edge = track.width / 2;
+  const cells = base.cells, off = track.gridOff;
   k = new Uint8Array(track.n * cells);
   for (let i = 0; i < track.n; i++) {
+    // Phase J: each side's own edge; the paint is on the road's first and last cells at this node.
+    const eL = track.halfAt(i, 1), eR = track.halfAt(i, -1);
+    const [c0, c1] = track.varies ? edgeCells(track, i, CELL, cells) : [0, cells - 1];
     for (let c = 0; c < cells; c++) {
-      const d = -edge + (c + 0.5) * CELL;
-      const onKerb = (base.kerbs.left[i] && d > edge - KERB_WIDTH) || (base.kerbs.right[i] && d < -edge + KERB_WIDTH);
-      k[i * cells + c] = onKerb ? KIND.kerb : c === 0 || c === cells - 1 ? KIND.paint : Math.abs(d - line.d[i]) < ROAD.rubberWidth ? KIND.rubber : KIND.asphalt;
+      const d = -off + (c + 0.5) * CELL;
+      const onKerb = (base.kerbs.left[i] && d > eL - KERB_WIDTH) || (base.kerbs.right[i] && d < -eR + KERB_WIDTH);
+      k[i * cells + c] = onKerb ? KIND.kerb : c === c0 || c === c1 ? KIND.paint : Math.abs(d - line.d[i]) < ROAD.rubberWidth ? KIND.rubber : KIND.asphalt;
     }
   }
   kindCache.set(track, k);
   return k;
+}
+
+/**
+ * Phase J, a track whose width varies: the first and last grid cells (of `size` m, from
+ * d = −gridOff) with their centres on the road at node i.
+ */
+export function edgeCells(track: Track, i: number, size: number, cells: number): [number, number] {
+  const off = track.gridOff;
+  const c0 = Math.max(0, Math.ceil((off - track.halfR[i]) / size - 0.5));
+  const c1 = Math.min(cells - 1, Math.floor((off + track.halfL[i]) / size - 0.5));
+  return [c0, Math.max(c0, c1)];
 }
 
 /** Grip share of a road cell of `kind` (dry share `dry`) under h mm, for family f. */
@@ -167,18 +181,34 @@ export class Water {
   /** The water cells under the two tyre tracks of a car on the racing line, per node (for the mean on the line). */
   private readonly lineCells: Int32Array;
   private readonly prevNode: Map<number, number> = new Map();
+  /**
+   * Phase J, a width that varies: 1 for the cells on the road at their node (the grid spans the
+   * widest road; the rest never holds water and isn't in the means). Null with one width.
+   */
+  readonly live: Uint8Array | null;
+  private readonly liveCount: number;
 
   constructor(readonly track: Track, line: TrackPath, start: number) {
-    this.cells = Math.ceil(track.width / WATER.cell);
+    this.cells = Math.ceil(track.gridSpan / WATER.cell);
     const n = track.n;
     this.h = new Float32Array(n * this.cells);
     this.puddle = puddlesFor(track, this.cells);
+    this.live = track.varies ? new Uint8Array(n * this.cells) : null;
+    let count = this.h.length;
+    if (this.live) {
+      count = 0;
+      for (let i = 0; i < n; i++) {
+        const [c0, c1] = edgeCells(track, i, WATER.cell, this.cells);
+        for (let c = c0; c <= c1; c++) { this.live[i * this.cells + c] = 1; count++; }
+      }
+    }
+    this.liveCount = count;
     for (let j = 0; j < this.h.length; j++) {
       // Off-line equilibrium for the starting water; puddles hold more.
       const p = this.puddle[j];
-      this.h[j] = Math.min(WATER.max, start * (1 + p * (WATER.puddleCatch / WATER.puddleDrain - 1)));
+      this.h[j] = this.live && !this.live[j] ? 0 : Math.min(WATER.max, start * (1 + p * (WATER.puddleCatch / WATER.puddleDrain - 1)));
     }
-    const edge = track.width / 2;
+    const edge = track.gridOff;
     this.lineCells = new Int32Array(2 * n);
     const cellOf = (d: number) => Math.max(0, Math.min(this.cells - 1, Math.floor((d + edge) / WATER.cell)));
     for (let i = 0; i < n; i++) {
@@ -189,7 +219,7 @@ export class Water {
 
   /** Depth (mm) at node i, lateral d (0 off the road). */
   at(i: number, d: number): number {
-    const c = Math.floor((d + this.track.width / 2) / WATER.cell);
+    const c = Math.floor((d + this.track.gridOff) / WATER.cell);
     return c < 0 || c >= this.cells ? 0 : this.h[i * this.cells + c];
   }
 
@@ -206,9 +236,10 @@ export class Water {
 
   /** One step of rain, drainage and evaporation (dt s, rain 0–1). */
   step(rain: number, dt: number): void {
-    const h = this.h, pu = this.puddle, n = h.length;
+    const h = this.h, pu = this.puddle, n = h.length, live = this.live;
     const add = WATER.rate * rain * dt, ev = WATER.evap * Math.max(0, 1 - rain) * dt, dr = WATER.drain * dt;
     for (let j = 0; j < n; j++) {
+      if (live && !live[j]) continue;
       const p = pu[j];
       let x = h[j];
       if (x === 0 && add === 0) continue;
@@ -231,7 +262,7 @@ export class Water {
     if (steps > 50) steps = 1; // a jump (pit lane, a reset): just this node
     if (steps === 0) return;
     const q = WATER.clear * Math.min(1, v / WATER.clearSpeed);
-    const edge = this.track.width / 2, h = this.h, cells = this.cells, half = TYRE_WIDTH / 2;
+    const edge = this.track.gridOff, h = this.h, cells = this.cells, half = TYRE_WIDTH / 2;
     for (let k = 1; k <= steps; k++) {
       const row = ((prev + k) % n) * cells;
       for (const w of [d - WHEEL_TRACK, d + WHEEL_TRACK]) {
@@ -250,7 +281,7 @@ export class Water {
     let sum = 0;
     const n = this.track.n;
     if (line) {
-      const edge = this.track.width / 2, cells = this.cells;
+      const edge = this.track.gridOff, cells = this.cells;
       const at = (i: number, d: number) => this.h[i * cells + Math.max(0, Math.min(cells - 1, Math.floor((d + edge) / WATER.cell)))];
       for (let i = 0; i < n; i++) sum += at(i, line[i] - WHEEL_TRACK) + at(i, line[i] + WHEEL_TRACK);
       return sum / (2 * n);
@@ -263,7 +294,8 @@ export class Water {
   mean(): number {
     let sum = 0;
     for (let j = 0; j < this.h.length; j++) sum += this.h[j];
-    return sum / this.h.length;
+    // Off-road cells (a width that varies) hold no water: the mean is over the road's cells.
+    return sum / this.liveCount;
   }
 
   /** Deepest water (mm). */
@@ -307,8 +339,10 @@ function puddlesFor(track: Track, cells: number): Float32Array {
     for (let k = 0; k < m; k++) {
       const i = (i0 + k) % track.n;
       const along = fsin((Math.PI * (k + 0.5)) / m); // deepest in the middle
-      for (let c = 0; c < cells; c++) {
-        const fromEdge = side > 0 ? (cells - 1 - c) * WATER.cell : c * WATER.cell;
+      // Phase J: from this node's own edge cells (the grid's ends with one width).
+      const [cLo, cHi] = track.varies ? edgeCells(track, i, WATER.cell, cells) : [0, cells - 1];
+      for (let c = cLo; c <= cHi; c++) {
+        const fromEdge = side > 0 ? (cHi - c) * WATER.cell : (c - cLo) * WATER.cell;
         const w = across ? 1 : Math.max(0, 1 - fromEdge / width);
         const j = i * cells + c;
         out[j] = Math.max(out[j], Math.min(1, along * w * 1.4));
