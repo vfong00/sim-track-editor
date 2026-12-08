@@ -123,6 +123,12 @@ export interface Scenario {
     incidentRate?: number;
     /** 'auto': the safety car comes out when a car stops for good on or beside the road. Default 'off'. */
     safetyCar?: 'off' | 'auto';
+    /**
+     * Marshalling (phase I, default 'on'): yellows, the VSC, the safety car and red flag called by
+     * what happens on track, debris and the stewards' penalties. 'off': phase H's race (only
+     * `safetyCar` and scripted events).
+     */
+    flags?: 'on' | 'off';
     /** Track temperature, °C (default 30): hotter tracks warm the tyres sooner and overheat them more (phase E). */
     trackTemp?: number;
     /** Tyre wear multiplier (default 1: a set lasts about an hour of racing). */
@@ -140,7 +146,8 @@ export interface Scenario {
   field?: FieldEntry;
   events?: EventEntry[];
   /**
-   * Rain (phase H): rain strength 0–1 (1 heavy, still raceable) from a lap (when the leader starts
+   * Rain (phase H): rain strength 0–1 (1 heavy, still raceable; up to 1.5 with flags on, phase I:
+   * a red flag stops the race while the line is under more water than wets clear) from a lap (when the leader starts
    * it) or a minute of the race clock, and the water on the road at the start (mm; default what
    * the starting rain leaves). Heavy rain at the start (0.7 or more) means a rolling start behind
    * the safety car for two laps (the user's ruling, 2026-12-06).
@@ -280,6 +287,9 @@ function array(v: V, path: string, x: unknown, min: number, max: number, optiona
 // ---- the schema ----------------------------------------------------------------------------
 
 /** Ranges for numbers (also used by the editor's inputs). */
+/** Strongest rain a scenario can set (phase I: above 1 only with red flags). */
+export const RAIN_MAX = 1.5;
+
 export const RANGES = {
   laps: [1, 200],
   width: [6, 30],
@@ -375,7 +385,7 @@ export function validateScenario(x: unknown): ScenarioError[] {
   validateTrack(v, 'track', x.track);
 
   let laps = Infinity;
-  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar', 'trackTemp', 'tyreWear', 'fuel', 'strategy', 'twoCompounds'])) {
+  if (object(v, 'race', x.race, ['laps'], ['start', 'gridOrder', 'incidents', 'incidentRate', 'safetyCar', 'flags', 'trackTemp', 'tyreWear', 'fuel', 'strategy', 'twoCompounds'])) {
     const r = x.race;
     if (num(v, 'race.laps', r.laps, RANGES.laps[0], RANGES.laps[1], { int: true })) laps = r.laps as number;
     oneOf(v, 'race.start', r.start, ['grid', 'rolling'], true);
@@ -385,6 +395,7 @@ export function validateScenario(x: unknown): ScenarioError[] {
     bool(v, 'race.twoCompounds', r.twoCompounds);
     num(v, 'race.incidentRate', r.incidentRate, RANGES.incidentRate[0], RANGES.incidentRate[1], { optional: true });
     oneOf(v, 'race.safetyCar', r.safetyCar, ['off', 'auto'], true);
+    oneOf(v, 'race.flags', r.flags, ['on', 'off'], true);
     for (const k of ['trackTemp', 'tyreWear', 'fuel'] as const) num(v, `race.${k}`, r[k], RANGES[k][0], RANGES[k][1], { optional: true });
   }
 
@@ -457,7 +468,8 @@ export function validateScenario(x: unknown): ScenarioError[] {
       (w.rain as unknown[]).forEach((e, i) => {
         const p = `weather.rain[${i}]`;
         if (!object(v, p, e, ['rain'], ['lap', 'minute'])) return;
-        num(v, `${p}.rain`, e.rain, 0, 1);
+        // Above heavy-but-raceable only with red flags to stop the race (phase I, the user's ruling).
+        if (num(v, `${p}.rain`, e.rain, 0, RAIN_MAX) && (e.rain as number) > 1 && (x.race as { flags?: unknown } | undefined)?.flags === 'off') err(v, `${p}.rain`, 'above 1 needs flags on (red flags stop the race)');
         if (e.lap !== undefined && e.minute !== undefined) err(v, p, 'give a lap or a minute, not both');
         if (e.lap === undefined && e.minute === undefined) err(v, p, 'give the lap or the minute it starts');
         if (e.lap !== undefined && num(v, `${p}.lap`, e.lap, 1, RANGES.laps[1], { int: true }) && (e.lap as number) > laps) err(v, `${p}.lap`, `is after the last lap (${laps})`);

@@ -31,6 +31,22 @@ export interface SummaryRow {
   ideal: string;
   passes: number;
   incidents: number;
+  /** Time added by the stewards ('+5 s'; '' for none), and disqualified (black flag). */
+  penalty: string;
+  dsq: boolean;
+}
+
+/** One case in the stewards' room (phase I). */
+export interface StewardRow {
+  /** When it happened (s) and its clock text; who is under investigation (-1: a racing incident). */
+  t: number;
+  time: string;
+  lap: number;
+  car: number;
+  /** The drivers involved, the verdict, and whether it carried a penalty. */
+  who: string;
+  verdict: string;
+  penalty: boolean;
 }
 
 export interface RaceSummary {
@@ -50,6 +66,8 @@ export interface RaceSummary {
   fastestLaps: { cls: string; name: string; time: string; lap: number }[];
   /** Most places gained (null if nobody gained any). */
   mover: { name: string; gained: number } | null;
+  /** The stewards' decided cases (phase I; null with flags off). */
+  stewards: StewardRow[] | null;
 }
 
 const CLASS_LABELS: Record<keyof typeof CAR_PRESETS, string> = { f1: 'F1', lmp: 'LMP', gt3: 'GT3', road: 'Sports car', mx5: 'MX-5', civilian: 'Civilian' };
@@ -62,7 +80,12 @@ const INCIDENT_TYPES = new Set(['off', 'spin', 'crash']);
 export const raceOver = (r: Race, k: number) => r.finished && k >= r.frames.length - 1;
 
 export function raceSummary(r: Race): RaceSummary {
-  const order = r.orders.length ? [...r.orders[r.orders.length - 1]] : r.order();
+  // With the stewards (phase I): their classification, time penalties added at the flag.
+  const cls = r.stewards ? r.classification() : null;
+  const order = cls ? cls.map((x) => x.car) : r.orders.length ? [...r.orders[r.orders.length - 1]] : r.order();
+  const penOf = (i: number) => (cls ? cls.find((x) => x.car === i)!.penalty : 0);
+  const dsqOf = (i: number) => !!r.stewards?.black[i];
+  const timeOf = (i: number) => r.cars[i].finishTime + penOf(i);
   const winner = r.cars[order[0]];
   const lapsOf = (i: number) => r.cars[i].crossTimes.slice(1).map((t, n) => t - r.cars[i].crossTimes[n]);
   // Fastest lap per class: time, by whom, on which lap.
@@ -87,11 +110,12 @@ export function raceSummary(r: Race): RaceSummary {
     const c = r.cars[i];
     const laps = lapsOf(i);
     let result: string;
-    if (c.dnf) result = `DNF · L${Math.min(r.laps, laps.length + 1)}`;
-    else if (p === 0) result = fmtTime(c.finishTime);
+    if (dsqOf(i)) result = 'DSQ';
+    else if (c.dnf) result = `DNF · L${Math.min(r.laps, laps.length + 1)}`;
+    else if (p === 0) result = fmtTime(timeOf(i));
     else {
       const down = winner.finishLaps - c.finishLaps;
-      result = down >= 1 ? `+${down} lap${down > 1 ? 's' : ''}` : `+${(c.finishTime - winner.finishTime).toFixed(3)}`;
+      result = down >= 1 ? `+${down} lap${down > 1 ? 's' : ''}` : `+${(timeOf(i) - timeOf(order[0])).toFixed(3)}`;
     }
     return {
       i, pos: p + 1, name: c.entrant.driver.name, color: c.entrant.color, car: c.entrant.car.id,
@@ -100,6 +124,7 @@ export function raceSummary(r: Race): RaceSummary {
       sectors: best[i].map((t, n) => ({ text: Number.isFinite(t) ? t.toFixed(3) : '–', purple: Number.isFinite(t) && t <= classBest.get(classOf(c.entrant))![n] })),
       ideal: best[i].every(Number.isFinite) ? fmtTime(best[i].reduce((a, b) => a + b, 0)) : '–',
       passes: count(i, (t) => t === 'pass'), incidents: count(i, (t) => INCIDENT_TYPES.has(t)),
+      penalty: penOf(i) ? `+${penOf(i)} s` : '', dsq: dsqOf(i),
     };
   });
   const top = rows.filter((x) => !x.dnf).reduce<SummaryRow | null>((b, x) => (x.gained > (b?.gained ?? 0) ? x : b), null);
@@ -116,19 +141,26 @@ export function raceSummary(r: Race): RaceSummary {
       name: r.cars[f.i].entrant.driver.name, time: fmtTime(f.t), lap: f.lap,
     })),
     mover: top ? { name: top.name, gained: top.gained } : null,
+    stewards: r.stewards ? r.stewards.cases.filter((c) => !Number.isNaN(c.decidedAt)).sort((a, b) => a.t - b.t).map((c) => ({
+      t: c.t, time: fmtTime(c.t), lap: r.events[c.event]?.lap ?? 0, car: c.car,
+      who: c.car >= 0 ? r.name(c.car) : c.cars.map((x) => r.name(x)).join(' and '),
+      verdict: c.verdict, penalty: c.penalty !== 0 && c.penalty !== 'warning',
+    })) : null,
   };
 }
 
 /** The summary as HTML for the overlay panel. */
-export function summaryHtml(title: string, s: RaceSummary, tab: 'result' | 'charts' = 'result', charts = ''): string {
-  const tabs = `<span class="tabs"><button class="tab${tab === 'result' ? ' on' : ''}" data-tab="result">Result</button><button class="tab${tab === 'charts' ? ' on' : ''}" data-tab="charts">Charts</button></span>`;
+export function summaryHtml(title: string, s: RaceSummary, tab: 'result' | 'charts' | 'stewards' = 'result', charts = ''): string {
+  const tabBtn = (k: string, label: string) => `<button class="tab${tab === k ? ' on' : ''}" data-tab="${k}">${label}</button>`;
+  const tabs = `<span class="tabs">${tabBtn('result', 'Result')}${tabBtn('charts', 'Charts')}${s.stewards ? tabBtn('stewards', `Stewards${s.stewards.length ? ` (${s.stewards.length})` : ''}`) : ''}</span>`;
   const head = `<div class="hd"><span>Result · ${title}</span>${tabs}<button class="x" title="Close (Esc)">×</button></div>`;
   if (tab === 'charts') return `${head}${charts}`;
+  if (tab === 'stewards') return `${head}${stewardsHtml(s.stewards ?? [])}`;
   const gained = (g: number) => (g > 0 ? `<span class="up">▲${g}</span>` : g < 0 ? `<span class="dn">▼${-g}</span>` : '<span class="eq">–</span>');
-  const rows = s.rows.map((x) => `<tr class="${x.dnf ? 'out' : ''}" data-i="${x.i}">
-    <td class="p">${x.dnf ? '' : x.pos}</td><td><span class="sw" style="background:${x.color}"></span>${x.name}</td>
+  const rows = s.rows.map((x) => `<tr class="${x.dnf || x.dsq ? 'out' : ''}" data-i="${x.i}">
+    <td class="p">${x.dnf || x.dsq ? '' : x.pos}</td><td><span class="sw" style="background:${x.color}"></span>${x.name}</td>
     ${s.multiCar ? `<td class="car">${x.car}</td>` : ''}<td class="n">${x.grid}</td>${s.timedGrid ? `<td class="n">${x.gridTime}</td>` : ''}<td class="n">${gained(x.gained)}</td>
-    <td class="n">${x.result}</td><td class="n${x.fastest ? ' purple' : ''}">${x.best}</td>${x.sectors.map((c) => `<td class="n sec${c.purple ? ' purple' : ''}">${c.text}</td>`).join('')}<td class="n">${x.ideal}</td><td class="n">${x.passes || ''}</td><td class="n">${x.incidents || ''}</td></tr>`).join('');
+    <td class="n">${x.result}${x.penalty ? ` <span class="pen" title="Time penalty, added at the flag">${x.penalty}</span>` : ''}</td><td class="n${x.fastest ? ' purple' : ''}">${x.best}</td>${x.sectors.map((c) => `<td class="n sec${c.purple ? ' purple' : ''}">${c.text}</td>`).join('')}<td class="n">${x.ideal}</td><td class="n">${x.passes || ''}</td><td class="n">${x.incidents || ''}</td></tr>`).join('');
   const facts = [
     s.fastestLaps.map((f) => `Fastest lap${f.cls ? ` (${f.cls})` : ''} <b>${f.name}</b> ${f.time} (L${f.lap})`).join(' · '),
     s.mover ? `Most places gained <b>${s.mover.name}</b> +${s.mover.gained}` : '',
@@ -138,4 +170,13 @@ export function summaryHtml(title: string, s: RaceSummary, tab: 'result' | 'char
     <div class="facts">${facts}</div>
     <table><thead><tr><th></th><th>Driver</th>${s.multiCar ? '<th>Car</th>' : ''}<th class="n">Grid</th>${s.timedGrid ? '<th class="n" title="The lap that set the grid">Quali</th>' : ''}<th class="n">+/−</th><th class="n">Time</th><th class="n">Best</th><th class="n" title="Best sector 1 (purple: best in class)">S1</th><th class="n" title="Best sector 2">S2</th><th class="n" title="Best sector 3">S3</th><th class="n" title="Best sectors added up">Ideal</th><th class="n" title="Passes made">Pass</th><th class="n" title="Offs, spins and crashes">Inc</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
+}
+
+/** The stewards' room (phase I): each decided case, when, who and the verdict; a row jumps the replay to 5 s before it. */
+export function stewardsHtml(rows: StewardRow[]): string {
+  if (!rows.length) return '<div class="facts"><div>No incidents for the stewards.</div></div>';
+  const tr = rows.map((x) => `<tr class="stw${x.penalty ? ' pen' : ''}" data-seek="${x.t}" data-car="${x.car}" title="Watch it: from 5 s before, following ${x.car >= 0 ? x.who : 'the cars'}">
+    <td class="n">L${x.lap}</td><td class="n">${x.time}</td><td>${x.who}</td><td>${x.verdict}</td></tr>`).join('');
+  return `<div class="facts"><div>${rows.filter((x) => x.penalty).length} penalt${rows.filter((x) => x.penalty).length === 1 ? 'y' : 'ies'} · ${rows.length} case${rows.length === 1 ? '' : 's'} · click one to watch it</div></div>
+    <table class="stewards"><thead><tr><th class="n">Lap</th><th class="n">Time</th><th>Driver</th><th>Verdict</th></tr></thead><tbody>${tr}</tbody></table>`;
 }

@@ -278,6 +278,7 @@ export function scenarioRaceOptions(s: Scenario, track: Track, lanes?: LaneSet):
     incidents: s.race.incidents ?? true,
     incidentRate: s.race.incidentRate ?? 1,
     safetyCar: s.race.safetyCar ?? 'off',
+    flags: s.race.flags !== 'off',
     start: wetStart ? 'rolling' : s.race.start ?? 'grid',
     tyres: { trackTemp: s.race.trackTemp, wear: s.race.tyreWear, fuel: s.race.fuel },
     strategy: s.race.strategy === false ? false : { twoCompounds: s.race.twoCompounds ?? false },

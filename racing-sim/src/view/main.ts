@@ -18,6 +18,7 @@ import { raceOver, raceSummary, summaryHtml } from './summary';
 import { type ChartKind, chartsHtml, fmtValue, type LapChart, lapChart, lapChartData } from './charts';
 import { qualiHtml, qualiSummary } from './quali';
 import { fmtSpeed, setSpeedUnit, speedUnit } from './units';
+import { drawDebris, drawFlags, flagBanner, penaltyAt } from './flags';
 import { drawSpray, drawWater, rainAt, rainWords, waterIndex, waterUnder, waterWords } from './weather';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -205,7 +206,7 @@ function setResult(open: boolean) {
 }
 
 /** The result panel's tab, and the Charts tab's highlighted cars (per race; null = the default pick). */
-let summaryTab: 'result' | 'charts' = 'result';
+let summaryTab: 'result' | 'charts' | 'stewards' = 'result';
 let chartRace: Race | null = null;
 let chartHighlight: Set<number> | null = null;
 let lapChartNow: LapChart | null = null;
@@ -429,7 +430,10 @@ function renderTower(s: Session, at: RaceAt, order: number[], status: number[]) 
     const c = r.cars[i];
     const out = status[i] >= STATUS.crash;
     const fin = at.finished(i);
-    const tag = (out ? '' : at.inPit(i) ? '<span class="tag pit">PIT</span>' : incidentTag(status[i]) || craftTag(at.mode(i), fin)) + compoundChip(at, i);
+    // Time penalties decided so far (phase I), and a black flag.
+    const pen = penaltyAt(r, i, s.clock);
+    const penTag = pen.black ? '<span class="tag pen" title="Disqualified: black flag">DSQ</span>' : pen.time ? `<span class="tag pen" title="Time penalty, added at the flag">+${pen.time}s</span>` : '';
+    const tag = (out ? '' : at.inPit(i) ? '<span class="tag pit">PIT</span>' : incidentTag(status[i]) || craftTag(at.mode(i), fin)) + compoundChip(at, i) + penTag;
     return {
       cls: `tr${i === followIdx ? ' sel' : camMode === 'battle' && battle.includes(i) ? ' bt' : ''}${fin ? ' fin' : ''}${out ? ' out' : ''}`,
       i,
@@ -448,7 +452,7 @@ function renderTower(s: Session, at: RaceAt, order: number[], status: number[]) 
   const grip = at.gripLevel;
   const wx = grip === 1 ? '' : `<span class="grip" title="Track grip">${grip < 1 ? 'Wet' : 'Grip'} ${(grip * 100).toFixed(0)}%</span>`;
   const sc = scState(r, s.clock);
-  const banner = sc ? `<div class="scb">${sc === 'out' ? 'SAFETY CAR' : 'SAFETY CAR IN THIS LAP'}</div>` : '';
+  const banner = sc ? `<div class="scb">${sc === 'out' ? 'SAFETY CAR' : 'SAFETY CAR IN THIS LAP'}</div>` : flagBanner(r, s.clock);
   const head = `<div class="hd"><span>${at.leaderFinished ? 'Finished' : `Lap ${lap} / ${r.laps}`}</span>${wx}${modeBtn}</div>${banner}`;
   const key = head + rows.map((x) => x.cls + x.i + x.inner).join('');
   if (key === towerKey) return;
@@ -523,7 +527,7 @@ function craftTag(mode: string, finished: boolean): string {
   return `<span class="tag ${mode}">${mode === 'attack' ? 'ATK' : 'DEF'}</span>`;
 }
 
-const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car', 'pit', 'release', 'weather', 'aquaplane']);
+const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car', 'pit', 'release', 'weather', 'aquaplane', 'flag', 'stewards']);
 let feedKey = '';
 /**
  * Event feed: passes, mistakes, contact and incidents up to the viewer clock, newest first. An
@@ -791,7 +795,9 @@ function frame(now: number) {
     camFrom = { session: s, follow: followIdx, mode: camMode };
     drawTrack(ctx, s.track, s.cam, showLine ? s.lanes.line : undefined, r.sectorEnds.slice(0, 2), showCurvature);
     drawWater(ctx, s.cam, r, s.clock);
+    drawFlags(ctx, s.cam, r, s.clock);
     if (showEffects) drawSkidMarks(ctx, s.cam, skidMarksAt(r, s.clock), s.clock);
+    drawDebris(ctx, s.cam, r, s.clock);
     if (showEffects && r.water) {
       const wk = waterIndex(r, s.clock);
       for (let i = 0; i < n; i++) if (poses[i].status < STATUS.crash) drawSpray(ctx, s.cam, poses[i].p, poses[i].heading, waterUnder(r, wk, poses[i].sPos, poses[i].d), poses[i].v, r.size.length);
@@ -1089,6 +1095,15 @@ function buildControls() {
     if (hl >= 0 && chartHighlight) {
       if (!chartHighlight.delete(hl)) chartHighlight.add(hl);
       renderSummary();
+      return;
+    }
+    // Stewards' room: jump the replay to 5 s before the incident, following the car under investigation.
+    const sw = el.closest<HTMLElement>('tr[data-seek]');
+    if (sw) {
+      const car = Number(sw.dataset.car);
+      if (car >= 0) { followIdx = car; if (camMode === 'all') setCam('follow'); towerKey = ''; statsKey = ''; }
+      setResult(false);
+      seek(Math.max(0, Number(sw.dataset.seek) - 5));
       return;
     }
     const row = el.closest<HTMLElement>('tr[data-i]');

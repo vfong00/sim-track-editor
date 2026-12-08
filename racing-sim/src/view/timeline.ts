@@ -16,6 +16,8 @@ export function timelineDuration(r: Race): number {
 
 const MARK: Partial<Record<RaceEvent['type'], { color: string; h: number }>> = {
   'safety-car': { color: '#ffb000', h: 1 },
+  flag: { color: '#ffd21a', h: 0.5 },
+  stewards: { color: '#c9a0ff', h: 0.45 },
   grip: { color: '#7cc8ff', h: 1 },
   weather: { color: '#5aa9ff', h: 1 },
   aquaplane: { color: '#7cc8ff', h: 0.6 },

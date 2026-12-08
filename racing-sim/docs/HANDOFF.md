@@ -2,12 +2,12 @@
 
 Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone). Fetch first:
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work since Phase 6
-and sprint phases A–H. What landed for each is in git history (the docs at c0417b2 have A–D in
-full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F and G in the commits that ended them);
-H's and F2's are below.
+and sprint phases A–I. What landed for each is in git history (the docs at c0417b2 have A–D in
+full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F, G and H in the commits that ended them);
+I's and F2's are below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Phase H (rain) is built; next phase I**, marshalling. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+**Phase I (marshalling) is built; next phase J**, width that varies along the lap. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
@@ -33,8 +33,9 @@ The user's order for each phase (agreed 2026-11-24):
 3. **Measure** with `batch` against the last phase's baselines.
 4. **Watch list** for the user: scenario, timestamp, what to look for. The user's testing is
    optional, but the list is required: watching races as a marshal catches what the numbers miss.
-5. **Tests, full suite once**, re-save baselines if the user agrees, then one commit for the
-   phase (only when the user asks). Tests come in three kinds:
+5. **Tests, full suite once**, re-save the baselines, then one commit for the phase, without
+   waiting to be asked (the user, 2026-12-07; never push). The user catches up on watch lists
+   later: don't block on them. Tests come in three kinds:
    - invariants (determinism, no NaNs, sectors add up, wreck avoidance): keep them as they are;
    - rule checks: add one for each rule the phase agreed with the user, read from the race log
      over several seeds (count violations), never from internals like mode names or constants;
@@ -58,148 +59,148 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase I (marshalling). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase H:
-> what landed" and its watch list) and phase I in the sprint section of `racing-sim/docs/PLAN.md`
-> (and "Marshalling, flags and penalties" further down).
+> Racing sprint, phase J (width that varies along the lap). Read `racing-sim/docs/HANDOFF.md`
+> (sprint loop, "Phase I: what landed" and its watch list) and phase J in the sprint section of
+> `racing-sim/docs/PLAN.md`.
 >
-> Goal: flags and stewards. Local yellows at an incident (no passing, slower through it, double
-> yellow for a car on the road), the virtual safety car, the safety car called by what happened
-> rather than by the scenario, and the red flag (stop, restart from the grid order); penalties
-> judged from the blame already recorded (collisions, squeezes, track limits, unsafe rejoins and
-> G's unsafe releases), 5 or 10 s at the flag, and a stewards' room in the result panel. Debris from
-> contacts that can puncture (E2) until cleared under a yellow. H capped rain at "heavy, still
-> raceable" until red flags: decide with the user whether a red flag lifts that cap.
+> Goal: a road width (or a half-width each side) per point instead of one per track, read
+> everywhere the width is read now: racing-line bounds, lanes, off-track, corner room, marshal
+> sectors and flags (I's edge and double-yellow tests use the half-width), the pit lane's merge,
+> the viewer. Data: Yas's `area:highway` outline, the Epic Hyperway's lanes (`BuiltMap.widths`),
+> Silverstone's width tags. Tracks without data must race exactly as before (fingerprint check:
+> record `scripts/fingerprint.ts --save` before touching anything).
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: what H left open (below),
-> the design, how it's measured (`batch` against `baselines/phase-h/`), and the questions. Start the
-> viewer (`racing-sim-dev`) when posting moments, link them as `?scenario=<name>&seed=N`, and stop it
-> once the user says go.
+> Open with one message (sprint loop step 1) and wait for the user's go: what I left open (below),
+> the design, how it's measured (`batch` against `baselines/phase-i/`), and the questions. Start the viewer (`racing-sim-dev`) when
+> posting moments, link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
 >
-> Left open from H: one racecraft rule check still failing (rear-ending a braking car in a queue,
-> watch list 9); the racecraft fix moved dry races (pinches down, swap-backs up: watch list 6–8);
-> wet races run 2–3× slower; G's softs overheat in the dry at Silverstone; GT3 undercuts never
-> work. Done: flags and penalties in a few scenarios, tests, `batch`, a watch list, the full
-> suite, J's kickoff.
+> Left open from I: two racecraft checks fail at 4 seeds (three wide, straight braking: the
+> user's call, watch list 6); DNFs up in long and wet races; hits on stopped cars in the rain;
+> the VSC and the safety car 2 s apart; blue flags (after the sprint). Done: varying width on Yas,
+> the Hyperway and Silverstone, unchanged fingerprints elsewhere, tests, `batch`, a watch list,
+> the full suite, K's kickoff.
 
-## Phase H: what landed (2026-12-06)
+## Phase I: what landed (2026-12-07)
 
-Rain: water on the road that varies across it and along the lap, wet and intermediate tyres, the
-teams' crossover calls on G's pit lanes, aquaplaning and spray. A scenario turns it on with
-`weather` (rain by lap or minute, 0–1, optional starting water in mm); a race without it never
-builds any of it, and the dry fingerprints are unchanged by the weather code. The user's rulings
-are in the sprint section of `docs/PLAN.md` (phase H).
+Flags, race control and the stewards. On by default (`race.flags: 'off'` replays H). The user's
+rulings are in the sprint section of `docs/PLAN.md` (phase I).
 
-- **Water** (`Water` in `src/core/race/weather.ts`): a grid of 0.5 m cells across the road per
-  node. Rain adds 0.008 mm/s at strength 1; a film drains slowly (`drain` 1/1200 s), deeper water
-  runs off faster (times depth²), the last film evaporates once it stops; a few slow-draining
-  puddles per track, seeded from the track (by an edge, now and then right across). Each tyre
-  passing pushes 1.5% of a cell's water off (`clear`), so a dry line forms in the two tyre tracks
-  where the cars run. Heavy rain reaches standing water on the line in about 5 minutes and settles
-  at 2.8 mm; once it stops the line dries in about 10–17 minutes of racing (Silverstone wet: 10;
-  GT3 Laguna drying: 17), and off the line is still 0.4–0.6 mm when the line is dry enough for
-  slicks.
-- **Grip across the road**: each surface cell's grip comes from its kind (asphalt, the rubbered
-  line ±1.2 m round the geometric line, paint, kerbs), the water on it and the tyre family
-  (`WET_GRIP`, `cellGrip`): wet rubber 0.9×, wet paint 0.6×, wet kerbs 0.62× on top of their dry
-  grip. Wet surfaces per tyre family are rebuilt every 15 s (`refreshWet`); each car's lanes are
-  the lane set on its family's surface (`wetLanes`), so the plans see the grip where they go.
-- **Lines**: four line levels by the water the field feels (dry, damp, wet, standing water;
-  `LEVELS`, with hysteresis: a level drops only once the lower line has dried too). The damp,
-  wet and soaked lines are the fast line solved on a reference wet surface for that level and
-  family (`wetLine`, kept on disk with the dry ones). "The water the field feels" is the median
-  over running cars of each car's water under its tyres, smoothed over 40 s (`wetFeel`): measured
-  on the geometric line it read 0.6 mm where the cars on the drying band drove on 0.15.
-- **Tyres** (`COMPOUNDS`): inter (window 55–85 °C, half a hard's life) and wet (40–72 °C, 0.45);
-  `WET_GRIP` gives slicks the dry and the barely damp, inters 0.05–0.7 mm, wets above. Water cools
-  tyres (`TYRE.wetCool`), and tyre work scales with the surface grip, so wets don't overheat in
-  the rain and do on a drying line. The two-compound rule is off once a car uses a rain tyre.
-- **Team calls**: the planner takes a weather cost per compound per lap (`weatherCost`), from the
-  forecast of the line's water (`lineForecast`: the scenario's rain and the field clearing the line)
-  and the grip each tyre gives at that water and its settled temperature (`lineGrip`). Each team
-  misjudges it a little and lags by risk (`CarStrategy.wx`: risk-takers call early, cautious ones
-  later); undercut and cover calls are off while the line is wet. Stops read "slicks: the line is
-  drying", "inters: …". Silverstone wet: the bold teams stop on lap 7, most at the end of lap 8,
-  about a lap after slicks matched wets; GT3 Laguna drying: stops spread over laps 6–10, some
-  starting on wets, most on inters.
-- **Start**: heavy rain at the start (0.7 or more, `WET_START` in `build.ts`) makes the start rolling,
-  behind the safety car for 2 laps. Rolling-start cars took their speed from the dry plan and slid
-  off in the last corner: fixed (the wet plan's speed where they are).
-- **Aquaplaning** (`aquaplane`): above 55 m/s through water deeper than the tyre clears (slick 0.8,
-  inter 2, wet 3.5 mm), grip falls to as little as 45%. A driver who aquaplanes somewhere lifts
-  there on later laps while it stays deep (`liftForPuddle`): before that every car aquaplaned at
-  Silverstone T14 on every lap.
-- **Spray** (`SPRAY`, `sprayFrom`, used in `raceCraft`): behind a car on a wet road, by its water and
-  speed, thinning back to 70 m and to the side: a margin off the follower's speed (`pace`
-  0.009: measured 0.4–0.5 s a lap within a second behind in heavy rain), mistakes ×(1 + 2.2 ×
-  spray) (about double), and fewer attacks (it can't see). No new random draws.
-- **G's lap-1 racecraft checks** (the user's call: a racecraft fix, not the limits): the squeezes
-  came from a car keeping its offset from a line that sweeps across the road, carried into the
-  car alongside. Rule 3's hold now also counts a car about to be alongside (`HOLD_AHEAD`), and a
-  car whose line would carry it toward a car alongside (or about to be) holds its place across the
-  road, with a feed-forward of the line's sweep (`Controls.deltaRate`: the lateral controller
-  couldn't follow it otherwise). Squeezed off: 9 → 0 at 16 seeds; rule 5 6 → 1; rule 3 1 → 0;
-  rear-ends on a braking car 10 → 6; corner capacity 5 → 7, rule 2 1 → 2.
-- **Viewer** (`src/view/weather.ts`): the water on the road, darker and bluer the deeper (the
-  drying line shows as a dark band with wet edges); spray behind the cars (with effects on); I and
-  W chips (green, blue); a Weather row in the follow panel (rain, water under the car, on the
-  line); weather and aquaplane events in the feed and timeline. Checked by eye in the preview at
-  Silverstone wet, laps 1–10.
-- **Scenarios**: `f1-constructors-silverstone-wet` (14 laps: steady rain, easing on lap 4, stopping
-  on lap 5), `f1-constructors-yas-long-rain` (35 laps, rain laps 12–21), `gt3-laguna-seca-drying` (20
-  laps, light rain for 6 minutes), `mx5-cup-laguna-seca-wet` (heavy rain all race, safety-car
-  start). The first and last are in the fingerprint set, which now also hashes the weather logs.
-- **Batch** (dry, 16 seeds against `baselines/phase-g/`; the long races 6): the weather code changes
-  nothing dry; the racecraft fix does. Lap-1 pinches −54% to −76% (Yas −29%, Yas long flat), contacts
-  −24% to −46% (safety-car Yas +33%), swap-backs +25% to +80%, passes +7% to +32% (Monza +32%,
-  Yas +25%), GT3 Laguna lead changes 0.1 → 0.9 a race, MX-5 DNFs 0.50 → 0.94 (± 0.27). Saved to
-  `baselines/phase-h/` with the wet scenarios (8 seeds; Yas long rain 4): per race, Silverstone wet 57.6 passes, 4.0 contacts, 1.0 spins; MX-5 heavy rain 180 passes, 11.1
-  spins, 29 incidents (in about four green laps: watch list 5); GT3 drying 56.4 passes, 5.0 spins;
-  Yas long rain 87.3 passes, 14.0 contacts, 5.3 spins.
-- **Tools**: `scripts/wet-report.ts <scenario> [seed] [weather JSON] [laps]` prints a wet race's story
-  (water and rain every minute, line levels, stops and why, lap times by compound).
-- **Checks**: `tests/weather.test.ts` (tyres in the wet, aquaplaning, spray, the soak time, a drying
-  race: the line dries in 7–17 minutes and off it stays wet, wet laps slower, stops for slicks
-  after the rain on several laps, line levels logged, determinism; the wet start; the schema).
-  The schema now also rejects a rain point with neither a lap nor a minute.
-- **Open**: one racecraft check still fails at its 4 default seeds (rear-ending a braking car:
-  watch list 9); wet races run 2–3× slower (the wet surfaces and re-plans every 15 s; Silverstone
-  wet's 14 laps take ~55 s); no inters at Silverstone wet (wets straight to slicks: one stop beats
-  two); slicks' out-laps on a damp track with no blankets cost GT3 20–30 s; everyone's first time
-  through a puddle is an aquaplane; G's softs and mediums overheat (100–107 °C) at Silverstone in
-  the dry too; in a crossover a car on slicks and one on wets differ by more than CLASS_GAP, so
-  G's multiclass rule treats them as different classes (the slower holds its line, no defence).
+- **Marshal sectors and flags** (`Marshals` in `src/core/race/marshal.ts`): sectors split halfway
+  between corner apexes (150 m at least). A spin, crash, stopped car or debris shows a yellow 1.0 s
+  after it happens (`FLAGS.show`). The flag binds a driver 1.0 s later, and only one who entered
+  the sector at least 1 s after it went out (the user's ruling on safety-car Yas s3). Single yellow:
+  0.95 of plan. Double yellow (a car on the road or at its edge): 0.72. Slowing uses 0.55 of the
+  car's braking, looking 300 m into the next sector. No passing under either (see the stewards).
+- **VSC** (a car out at the road edge, 3 cars spinning on the road in one sector, or 4 debris
+  pieces on the road in one sector): every car at 0.62 of plan, changing speed at no more than
+  4 m/s²; out for 20 s at least, with 10 s of "VSC ending". A stop under it is a cheap stop, as
+  under the safety car.
+- **Safety car called by race control**: a car out on the road, or 2 cars out (G's `auto` path is
+  off with flags on). Scripted safety cars still run.
+- **Red flag**: 3 cars out within 15 s, or rain above 1 with the road's mean water over 3 mm for
+  60 s. The field crawls at 0.4 of plan for 8 s, waiting up to 40 s for the pit lane to empty. The
+  stopped time isn't simulated: the weather fast-forwards (`wxOffset`, `wxT`) until it is raceable
+  (rain ≤ 1, water ≤ 2.5 mm, at most 30 min). Cars are placed in grid slots in the order at the
+  red, keeping their lap deficits. Restart: standing (lights), or behind the safety car when wet.
+  If the leader would finish on the restart lap, the race ends at the red. The red flag lifts H's
+  rain cap: `RAIN_MAX` 1.5, and above 1 needs flags on (schema).
+- **Debris** (`DEBRIS`, the user's idea): contacts closing at 4 m/s or more, and barrier crashes,
+  drop 1–6 pieces. Running over a piece punctures a tyre 5% of the time (E2's punctures, "from
+  debris"); the piece is knocked aside or away. Marshals clear what's left 40 s later, under a
+  yellow.
+- **Stewards** (`Stewards` in `src/core/race/stewards.ts`): each case is decided 30 s after the
+  incident, from the race log:
+  - Rear-end: the car behind. Side contact: the car that moved across (by more than 0.5 m/s).
+    Contact within 2 s of a rejoin: the rejoining car. Hitting a car out of the race: only if
+    bound by a double yellow and too fast.
+  - Scale: squeeze 5 s (the off is the squeeze). Collision 5 s, or 10 s if the other car went off,
+    spun or punctured. Victim out of the race: drive-through (20 s added instead if it can't be
+    served or 3 laps or fewer are left). G's unsafe release 5 s. Too fast through a binding double
+    yellow (1.1 × the cap + 1 m/s for 0.5 s) 10 s.
+  - Give-backs: a pass under yellow or the VSC, or a place gained off the road, must be given
+    back. The owing car lifts to 0.88 of its plan. Not given back within max(30 s, a lap): 5 s
+    (10 s under a double yellow). Excused when the passed car is out, pitting, punctured, or slower
+    than 0.6 of its plan (of the VSC pace under the VSC) for 2 s. The 2 s came late: before it, a
+    car braking for a moment behind the one lifting excused nearly every give-back. Each outcome
+    is in the feed ("gives the place back", "needn't give the place back: X is too slow").
+  - Track limits: off the road for under 2 s at 0.85 of plan or more, by the car's own fault, is a
+    strike. Three warnings, then 5 s. Three penalties: the black flag (DSQ). A drive-through not
+    served within 3 laps: the black flag too.
+  - Time penalties are added at the flag: `Race.classification()` (finish time plus penalty,
+    finished / running / dnf / dsq).
+- **Queue braking** (H's open racecraft check, `trafficControls` in `controller.ts`): a car behind
+  one braking harder than 8 m/s² below 40 m/s brakes as for a hazard. At 16 seeds: rear-ends on a
+  braking car 6 → 2, and it passes at its 4 default seeds (0 of 6). A broader version made straight
+  braking (51 → 78) and rule 5 (1 → 9) worse and was dropped.
+- **Viewer** (`src/view/flags.ts`, `summary.ts`): yellow strips along the road edges for a yellow
+  sector (two for a double, dashed all round for the VSC, red for the red flag); debris on the road;
+  VSC / VSC ENDING / RED FLAG banners in the tower; a "+5 s" or DSQ tag in the tower; flag and
+  stewards events in the feed and the timeline. The result panel shows the stewards'
+  classification ("+5 s" by the time, DSQ) and a **Stewards** tab: each decided case with lap,
+  time, driver and verdict; a click jumps the replay to 5 s before it, following the car under
+  investigation. Checked in the preview at MX-5 Laguna s2 and Silverstone storm s1.
+- **Scenario**: `f1-constructors-silverstone-storm` (14 laps; rain from minute 5 at 1.4, easing at
+  minute 11). Seeds 1–2: red flag at 9:48, suspended 8 min, restart behind the safety car. It's in
+  the fingerprint set, which now also hashes the flag log, debris and the stewards' cases.
+- **Batch** (16 seeds against `baselines/phase-h/`; long races 6, wet 8). Flags are on in all of
+  them, plus the queue-braking fix:
+  - MX-5 Laguna: passes −23% (106 → 82), incidents −42%, spins −48%, DNFs 0.94 → 0.38, swap-backs
+    −30% (give-backs and lifting under yellows).
+  - MX-5 heavy rain: passes 180 → 136, incidents 29 → 20.
+  - Contacts down 13–47% in most scenarios.
+  - DNFs up in the long and wet races: Yas long 0.17 → 0.81 (± 0.48), Yas long rain 0 → 0.75, MX-5
+    wet 0.25 → 1.0 (not looked into; watch list 7).
+  - Per race, flags: yellow zones 0.3–9, double yellows 0.3–6, penalties 0.4–4 (MX-5 2.75, Monza
+    2.0). VSC 0.38 and red 0.25 (MX-5 wet), safety car 1.3 (MX-5 wet). Track-limit warnings only at
+    MX-5 (0.38). Black flags 0.06 (Yas long). Hits on a stopped or spinning car: MX-5 wet 3.9, GT3
+    drying 2.5, else ≤ 1.
+  - Saved to `baselines/phase-i/` (16 seeds each), plus the storm scenario (8 seeds).
+- **Checks**: `tests/marshalling.test.ts` [slow]: a red flag and the restart order with a standing
+  start; a yellow for a crash; a drive-through with no stationary time; three penalties → black
+  flag → DSQ; the classification adds penalties and orders by time; every case decided;
+  determinism with flags on; the schema (flags enum, rain above 1 needs flags on). Tests that check
+  other things run with flags off: racecraft rules, the weather drying race, G's `auto` safety car.
+  `view-summary` follows the stewards' classification.
+- **Open**:
+  - Two racecraft checks fail at their 4 default seeds (with flags off):
+    - Three wide, the middle car moves: 1 of 1, limit 0. Monza s1 2:55.8, Bianchi between Alvarez
+      and Abreu. At 16 seeds it was already 3 of 6 in H; 5 of 6 now.
+    - Straight braking: 18 against a limit of 16. At 16 seeds unchanged (51 → 52).
+    - Both are limits agreed with the user: their call (watch list 6).
+  - Blue flags not built (the user's Q6: first after the sprint).
+  - The VSC and the safety car can come 2 s apart (Silverstone wet s2 17:19).
+  - Passes during the red-flag crawl are logged as passes (the restart order undoes them).
+  - Stewards don't judge the rear-ends and side touches of the racecraft itself beyond the blame
+    rules above (no avoiding-action call).
 
-### Watch list (end of H)
+### Watch list (end of I)
 
-Race clock, seed 1. Open with `?scenario=<name>&seed=1`.
+Open with `?scenario=<name>&seed=N`. Open the result panel (r) at the end for the Stewards tab:
+a row jumps to 5 s before the incident.
 
-1. Silverstone wet (`f1-constructors-silverstone-wet`), 1:29–1:40, lap 1: the whole field
-   aquaplanes at T14, one after another (everyone's first time through the puddle; from lap 2 they
-   lift there). Is a first-lap surprise for all twenty right, or should a driver lift seeing the car
-   ahead go?
-2. Silverstone wet, 0:00–7:35: steady rain, then easing; spray behind every car (effects on), and
-   the water shading: the line drying from lap 5 as a dark band with wet edges.
-3. Silverstone wet, 12:04–12:27, laps 7–8: Fontaine, Ito, Hughes and Olsen gamble on slicks a lap
-   early; the leaders stop at 13:33–13:44, the rest 14:01–14:22. Did the gamble pay? (Fontaine P6.)
-4. GT3 drying (`gt3-laguna-seca-drying`), 10:36–15:36, laps 7–10: stops spread over four laps;
-   Walsh first from P16, Bianchi and Weber last from P1 and P2. Watch a slick out-lap on the damp
-   track (GT3s have no blankets: 20–30 s lost).
-5. MX-5 heavy rain (`mx5-cup-laguna-seca-wet`), 0:00–5:19: the safety-car start, two laps, the
-   restart; then 6:49–6:55, lap 3: five spins at T8 (the Corkscrew) in six seconds. Too many? The
-   batch has 11 spins and 180 passes a race in about four green laps.
-6. Yas long rain (`f1-constructors-yas-long-rain`), 16:24–18:18, laps 12–13: the field splits
-   between inters and wets as the rain builds (the leader Alvarez takes wets), then from 35:01,
-   laps 23–25, back to slicks. 11 aquaplanes a race here.
-7. Monza (`f1-constructors-monza`) s2, 0:14–5:57, laps 1–5: Abreu and Alvarez swap the lead 12
-   times on the straights. Swap-backs are up 80% at Monza since the racecraft fix (passes +32%):
-   real tow battles or ping-pong?
-8. GT3 Laguna (`gt3-laguna-seca`) and MX-5 Laguna: lap-1 pinches down ~70% and contacts down
-   since the racecraft fix; GT3 lead changes 0.1 → 0.9 a race, MX-5 DNFs 0.50 → 0.94. Watch lap 1
-   at any seed: does holding a place across the road look right through T2–T3?
-9. Racecraft check still failing (`tests/racecraft-rules.test.ts`, rear-ends on a braking car,
-   limit 0): Yas s1 2:07, Murphy into Petrov in a queue at the T5 hairpin. Not a lateral move:
-   G's check, not the fix. Proposal: a queue-braking fix in phase I (cars arriving at a slowing
-   queue), keeping the limit at 0.
+1. Silverstone storm (`f1-constructors-silverstone-storm`) s1, 9:30–10:15: rain at 1.4, the red
+   flag at 9:48 (standing water), the crawl, then the restart behind the safety car "(suspended 8
+   min)". Kowalski and Garcia pass during the crawl (9:54): harmless (the restart takes the order
+   at the red), but should the crawl allow it at all?
+2. Silverstone wet (`f1-constructors-silverstone-wet`) s2, 17:15–22:00: the VSC for debris, then
+   the safety car 2 s later (2 cars out); Murphy 10 s for not slowing for the double yellow. Should
+   race control go straight to the safety car?
+3. MX-5 Laguna (`mx5-cup-laguna-seca`) s2, the Stewards tab: Walsh 10 s twice (0:43 into Tanaka,
+   1:58 into Zhou), Eriksen 5 s for forcing Garcia off (0:59), two "light touch, no further action"
+   calls. Fair verdicts?
+4. MX-5 Laguna s1, 1:20–1:43: Ruiz passes Ueda under yellow and gives the place back 23 s later.
+   Also 1:32 Laurent and 1:46 Vargas, 5 s each for forcing a car off.
+5. Monza (`f1-constructors-monza`) s1, 10:14 and 11:32: Abreu 5 s twice for forcing Alvarez off
+   in the lead battle. Squeezes or hard racing?
+6. Racecraft checks, the user's call (`tests/racecraft-rules.test.ts`): three wide, the middle car
+   moves at Monza s1 2:55.8 (Bianchi between Alvarez and Abreu; limit 0, 3 of 6 at 16 seeds already
+   in H), and straight braking 18 against 16 at 4 seeds (16 seeds unchanged). Keep the limits and
+   fix, or re-pin?
+7. Hits on a stopped or spinning car: MX-5 heavy rain (`mx5-cup-laguna-seca-wet`) 3.9 a race, GT3
+   drying 2.5. Watch any seed's yellows in the rain: do double yellows slow the cars enough? And
+   DNFs are up in the long and wet races (Yas long 0.81, Yas long rain 0.75, MX-5 wet 1.0).
+8. Any race, effects on: yellow strips, debris on the road after a contact, the +5 s tags in the
+   tower. Readable at 1x?
 
 ## Phase F2: what landed (2026-11-30)
 
@@ -342,6 +343,12 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   calls, puddles drivers learn) in `Race` (`weatherStep`, `refreshWet`, `wetLanes`). Logs:
   `Race.rainLog` (rain, water on the line and the road every 15 s), `waterLog` (the water grid).
   Scenarios take `weather: { rain: [{ lap | minute, rain }], water? }`. Dry races never build any of it.
+- **Marshalling** (phase I): flags, the VSC, race control's safety car, the red flag and debris in
+  `src/core/race/marshal.ts` (`Marshals`); the stewards (cases, give-backs, track limits, black
+  flags) in `src/core/race/stewards.ts`. The race side: per-car flag limits and give-back lifts in
+  `Race.step`, `redRestart`, drive-throughs in the pit code, `classification()`. Logs:
+  `Marshals.log` (each sector's level and the mode over time), `debris`, `Stewards.cases`.
+  Scenarios: `race.flags` ('on' by default). The viewer side is `src/view/flags.ts`.
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
   the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).
 - **Batch runs** (`src/core/race/batch.ts`, CLI `batch`): one track and lane set, many seeds;

@@ -16,6 +16,8 @@ import { AQUA, aquaplane, FAMILIES, familyOf, LEVELS, lineForecast, Rain, refere
 import { DT } from './lap';
 import { ALL_COMPOUNDS, BLANKETS, isRainTyre, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
+import { Marshals, RED } from './marshal';
+import { Stewards } from './stewards';
 import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
 
 export interface RaceOptions {
@@ -80,6 +82,12 @@ export interface RaceOptions {
    * and spray follow it. Absent: a dry race, exactly as before.
    */
   weather?: WeatherOptions;
+  /**
+   * Marshalling (phase I): local yellows, the VSC, the safety car and red flag called by what
+   * happened, debris, and the stewards' penalties. Off (the default here; scenarios turn it on
+   * unless `race.flags` is 'off'): phase H's race, with only `safetyCar` and scripted events.
+   */
+  flags?: boolean;
 }
 
 /** Qualifying: the flying run-up to the line (m). Within CP_BASE, so the checkpoints cover it. */
@@ -122,7 +130,7 @@ export type ScriptedEvent =
   | { lap: number; type: 'spin' | 'retire'; car: number; note?: string }
   | { lap: number; type: 'safety-car'; laps: number; note?: string };
 
-export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish' | 'pit' | 'release' | 'weather' | 'aquaplane';
+export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish' | 'pit' | 'release' | 'weather' | 'aquaplane' | 'flag' | 'stewards';
 
 export interface RaceEvent {
   t: number;
@@ -327,6 +335,8 @@ export interface PitCar {
   stop: number;
   /** The crew will release the car whatever is coming down the lane (drawn at the stop). */
   err: boolean;
+  /** A drive-through penalty (phase I): through the lane at the limit, no stop. */
+  drive?: boolean;
 }
 
 /** A car's strategy (phase G). */
@@ -416,6 +426,8 @@ const TRAIN_EVERY = 30;
 
 /** Checkpoint spacing for time gaps, and the race distance of checkpoint 0. */
 const CP = 10;
+/** A car giving a place back lifts to this share of its plan until the other car is by (phase I). */
+const GIVE_BACK = 0.88;
 const CP_BASE = -400;
 
 /** Race-craft mode codes in `modeLog`. */
@@ -570,6 +582,19 @@ export class Race {
   private nextScripted = 0;
   /** The safety car while deployed (out or just pulled in), else null. */
   sc: SafetyCarState | null = null;
+  /** Marshals and stewards (phase I), when flags are on. */
+  readonly marshals: Marshals | null = null;
+  readonly stewards: Stewards | null = null;
+  /** Closing speed of each logged contact (by event index), for the stewards. */
+  readonly contactClosing = new Map<number, number>();
+  /** Red flags so far (restarts from the grid). */
+  restarts = 0;
+  /** Weather time ahead of the race clock (s): the red flag's suspension isn't simulated but the weather goes on. */
+  private wxOffset = 0;
+  /** Grid slot spacing (m). */
+  private readonly slot: number;
+  /** Where each car went off the road: the cars ahead then, the lowest share of its plan off it, and since when. */
+  private readonly offInfo = new Map<number, { ahead: number[]; min: number; t: number }>();
   /** Safety car position (track s) for each frame; NaN when it isn't on track. */
   readonly scLog: number[] = [];
   /** Race-craft mode of every car for each frame (MODE codes), for viewers. */
@@ -635,6 +660,7 @@ export class Race {
     useCarSize(this.size);
     // Grid slots by car length: 7 m apart (staggered, so 14 m on each side) for short cars, F1's 8 m.
     const slot = Math.max(GRID_SLOT, this.size.length + 2.4);
+    this.slot = slot;
     const rolling = !quali && opts.start === 'rolling';
     this.rolling = rolling;
     this.lightsOut = quali || rolling ? 0 : LIGHTS.count * LIGHTS.every + LIGHTS.holdMin + (LIGHTS.holdMax - LIGHTS.holdMin) * this.rng.next();
@@ -711,6 +737,10 @@ export class Race {
       c.strat.nextDecision = this.nextDistAt(c.st.dist, this.decisionS);
       this.stratLog.push({ t: 0, car: c.idx, stints: c.strat.plan.stints.map((s) => ({ ...s })), why: 'start' });
     }
+    if (opts.flags && !quali) {
+      this.marshals = new Marshals(this, opts.seed);
+      this.stewards = new Stewards(this, this.marshals);
+    }
     this.log();
     if (quali) this.emit('start', [], 'Qualifying: on a flying lap');
     if (rolling) this.emit('start', [], 'Rolling start: the field in formation');
@@ -728,7 +758,7 @@ export class Race {
   readonly size: { length: number; width: number };
 
   /** When lights out comes (s on the race clock; 0 in qualifying). Light k (1–5) is on from k·LIGHTS.every s. */
-  readonly lightsOut: number;
+  lightsOut: number;
 
   /** A car's reaction (a jump start if it anticipates) and launch off a standing start. */
   private standingStart(e: Entrant, rng: Rng): { startDelay: number; launch: number } {
@@ -924,7 +954,7 @@ export class Race {
   }
 
   /** Decide this tick's controls for car i. */
-  protected controls(i: number, near: Near[]) {
+  protected controls(i: number, near: Near[], neutral = false) {
     const c = this.cars[i];
     if (this.opts.ai === 'traffic') {
       const ahead = c.st.s + (c.st.v * this.dt) / c.lanes.stretch(c.st.s, c.st.delta);
@@ -933,7 +963,7 @@ export class Race {
       c.following = dec.following;
       return dec.ctl;
     }
-    const ctx: CraftContext = { t: this.t, dt: this.dt, lanes: c.lanes, corners: this.corners, nextCorner: this.nextCorner, physics: this.physics, neutral: this.sc !== null, push: this.opts.session === 'qualifying', ...(this.wx ? { water: this.wx.under } : {}) };
+    const ctx: CraftContext = { t: this.t, dt: this.dt, lanes: c.lanes, corners: this.corners, nextCorner: this.nextCorner, physics: this.physics, neutral: this.sc !== null || neutral, push: this.opts.session === 'qualifying', ...(this.wx ? { water: this.wx.under } : {}) };
     const dec = raceCraft(this.views[i], near, this.views, ctx);
     c.following = dec.following;
     c.wake = dec.ctl.effects && (dec.ctl.effects.drag < 1 || dec.ctl.effects.grip < 1) ? 1 : -1;
@@ -1116,6 +1146,12 @@ export class Race {
     useCarSize(this.size);
     this.scripted();
     if (this.wx) this.weatherStep();
+    const M = this.marshals;
+    if (M) {
+      if (M.red && M.redReady()) this.redRestart();
+      M.step();
+      this.stewards!.step();
+    }
     if (this.views.length !== this.cars.length) {
       this.views = this.cars.map((x) => ({ idx: x.idx, st: x.st, d: x.d, model: x.model, plans: x.plans, driver: x.entrant.driver, craft: x.craft, rng: x.rng }));
     }
@@ -1124,7 +1160,7 @@ export class Race {
       this.green = true;
       this.emit('start', [], 'Green flag: racing');
     }
-    if (this.opts.session !== 'qualifying' && !this.rolling) {
+    if (this.opts.session !== 'qualifying' && (!this.rolling || this.restarts > 0)) {
       if (this.t <= this.lightsOut && this.t + dt > this.lightsOut) this.emit('start', [], 'Lights out');
       for (const c of this.cars) {
         if (c.startDelay < this.lightsOut && this.t <= c.startDelay && this.t + dt > c.startDelay) {
@@ -1149,7 +1185,13 @@ export class Race {
         const vTarget = parked ? Math.max(0, c.st.v - 4 * this.dt) : Math.max(Math.min(c.st.v, RETIRE_CRAWL), c.st.v - 4 * this.dt);
         return { vTarget, deltaTarget: park - c.lanes.lineD(c.st.s), runWide: true };
       }
-      const ctl = this.controls(i, this.neighbours(i));
+      // Flags (phase I): no racing in or approaching a yellow, under the VSC or the red flag, and
+      // the speed they allow; a car owing a place lifts to give it back.
+      const lim = M && !c.finished ? M.limit(c) : null;
+      const owes = this.stewards && !c.finished ? this.stewards.yieldTo(c) : -1;
+      const ctl = this.controls(i, this.neighbours(i), (lim?.neutral ?? false) || owes >= 0);
+      if (lim && lim.vCap < ctl.vTarget) ctl.vTarget = lim.vCap;
+      if (owes >= 0) ctl.vTarget = Math.min(ctl.vTarget, GIVE_BACK * c.plans.envelope(c.st.s, c.st.delta));
       if (this.sc && !c.finished) {
         ctl.vTarget = Math.min(ctl.vTarget, this.queueSpeed(c));
       }
@@ -1192,6 +1234,12 @@ export class Race {
       stepCar(c.st, ctls[i], c.model, c.lanes, dt, edgeWall);
     });
     if (this.tyreOpts) this.cars.forEach((c, i) => { if (c.status !== 'out') this.tyresStep(c, ctls[i]); });
+    // Debris under the wheels (phase I): a puncture now and then, the piece knocked aside.
+    if (M && M.debris.length) this.cars.forEach((c, i) => {
+      if (c.inPit || c.status === 'out' || c.st.v < 5) return;
+      const hit = M.runOver(c, c.st.s - (c.st.dist - prev[i]));
+      if (hit !== -2) this.puncture(c, `at ${this.cornerName(c.st.s)}`, 'from debris', hit >= 0 ? hit : undefined);
+    });
     this.moveSafetyCar();
     this.t += dt;
     this.tick++;
@@ -1217,6 +1265,15 @@ export class Race {
         const ev = this.emit('contact', [hit.a, hit.b], `Contact: ${this.name(hit.a)} and ${this.name(hit.b)}`);
         this.pairEvent.set(key, ev);
         this.cars[hit.a].cause = this.cars[hit.b].cause = ev;
+        if (this.stewards) {
+          this.contactClosing.set(ev, hit.closing);
+          const last = this.frames[this.frames.length - 1];
+          this.stewards.contact(ev, hit.a, hit.b, hit.closing, (i) => last[i * FRAME_STRIDE + 1]);
+          const A = this.cars[hit.a], B = this.cars[hit.b];
+          let mid = (A.st.s + B.st.s) / 2;
+          if (Math.abs(A.st.s - B.st.s) > this.track.length / 2) mid += this.track.length / 2;
+          this.marshals!.drop(mid % this.track.length, (A.d + B.d) / 2, hit.closing, ev);
+        }
       }
       this.contactCooldown.set(key, this.t);
       const A = this.cars[hit.a], B = this.cars[hit.b];
@@ -1371,8 +1428,8 @@ export class Race {
   /** Rain, drainage, the water under each car, the logs, and every WX_REFRESH s new wet surfaces. */
   private weatherStep(): void {
     const wx = this.wx!, w = this.water!, rain = this.rain!;
-    rain.startLap(this.leaderLap, this.t);
-    const r = rain.now(this.t);
+    rain.startLap(this.leaderLap, this.wxT);
+    const r = rain.now(this.wxT);
     if (this.t >= wx.nextStep) {
       w.step(r, WATER.step);
       wx.nextStep = this.t + WATER.step;
@@ -1502,12 +1559,12 @@ export class Race {
    */
   private changeNow(c: RaceCar, cur: Compound, to: Compound): boolean {
     if (!this.water || familyOf(to) === familyOf(cur)) return true;
-    const r = this.rain!.now(this.t);
+    const r = this.rain!.now(this.wxT);
     return isRainTyre(to) ? r > CHANGE_RAIN || c.wetFeel > LEVELS.up[1] : r <= SLICK_RAIN;
   }
 
   private crossoverWords(from: Compound, to: Compound): string {
-    const r = this.rain ? this.rain.now(this.t) : 0;
+    const r = this.rain ? this.rain.now(this.wxT) : 0;
     if (!isRainTyre(to)) return 'slicks: the line is drying';
     if (to === 'wet') return `wets: ${r > 0.6 ? 'heavy rain' : this.fieldFeel() > LEVELS.up[3] ? 'standing water' : 'the rain is getting heavier'}`;
     return from === 'wet' ? 'inters: the rain is easing' : `inters: ${r > 0.05 ? 'rain' : 'a damp track'}`;
@@ -1613,7 +1670,7 @@ export class Race {
     const lapsToGo = this.laps - Math.max(0, c.crossings);
     if (!this.pitGeom || lapsToGo <= STRAT.flagLaps || s.boxing) return;
     if (t.punctured) { this.callStop(c, 'puncture', null); return; }
-    const opts: PlanOptions = { twoCompounds: this.twoCompounds, used: s.used, current: { compound: cur, wear: t.wear }, ...this.weatherPlan(s.model, lapsToGo, this.t, c) };
+    const opts: PlanOptions = { twoCompounds: this.twoCompounds, used: s.used, current: { compound: cur, wear: t.wear }, ...this.weatherPlan(s.model, lapsToGo, this.wxT, c) };
     const seq = s.plan.stints.slice(1).map((x) => x.compound);
     // With weather, the conditions move the plan: no holding to the chosen compounds.
     let list = this.water ? allPlans(s.model, lapsToGo, opts) : allPlans(s.model, lapsToGo, { ...opts, sequence: seq });
@@ -1622,11 +1679,11 @@ export class Race {
     const best = list[0];
     const stopNow = list.find((p) => p.stints.length > 1 && p.stints[0].laps === 1) ?? null;
     // Safety car out: a stop now costs less (the field is slow, the lane isn't).
-    if (this.sc?.phase === 'out') {
+    if (this.sc?.phase === 'out' || this.marshals?.vsc) {
       const all = allPlans(s.model, lapsToGo, opts);
       const cheap = allPlans(s.model, lapsToGo, { ...opts, pitLossNow: s.pitLossSC }).find((p) => p.stints.length > 1 && p.stints[0].laps === 1);
       const stay = all.find((p) => p.stints.length === 1 || p.stints[0].laps > 1);
-      if (cheap && (!stay || cheap.time < stay.time)) { this.callStop(c, 'safety car', cheap); return; }
+      if (cheap && (!stay || cheap.time < stay.time)) { this.callStop(c, this.sc ? 'safety car' : 'VSC', cheap); return; }
     }
     if (best.stints.length > 1 && best.stints[0].laps === 1 && this.changeNow(c, cur, best.stints[1].compound)) {
       const to = best.stints[1].compound;
@@ -1734,6 +1791,7 @@ export class Race {
   /** Into the pit lane where it leaves the road (or, not across to that side in time, round again). */
   private enterPit(c: RaceCar): void {
     const g = this.pitGeom!, s = c.strat!;
+    if (this.marshals?.red) { s.entryDist += this.track.length; return; }
     if (c.status !== 'run' || c.dnf || c.finished || Math.abs(c.d - g.sideIn * this.lanes.lim) > 3) {
       if (!c.dnf && !c.finished) s.entryDist += this.track.length;
       else s.boxing = '';
@@ -1746,7 +1804,7 @@ export class Race {
       car: c.idx, lap: c.crossings + 1, tIn: this.t, tStop: NaN, tGo: NaN, tOut: NaN, from: t.compound ?? 'hard', to: t.compound ?? 'hard',
       wear: t.wear, reason: s.boxing, pos: pos + 1, ahead, gapAhead: ahead >= 0 ? this.gapTo(c.idx, ahead) : NaN, posOut: 0,
     }) - 1;
-    c.pit = { p: g.pIn, v: c.st.v, phase: 'in', box: s.box, until: 0, dist0: c.st.dist, stop, err: false };
+    c.pit = { p: g.pIn, v: c.st.v, phase: 'in', box: s.box, until: 0, dist0: c.st.dist, stop, err: false, ...(s.boxing === 'drive-through' ? { drive: true } : {}) };
     c.inPit = true;
     c.craft.mode = 'line';
     c.craft.mistake = null;
@@ -1789,13 +1847,23 @@ export class Race {
           if (into >= 0) {
             const ev = this.emit('release', [c.idx, into], `Unsafe release: ${this.name(c.idx)} released into ${this.name(into)}'s path`);
             this.events[ev].blame = c.idx;
+            this.stewards?.release(ev, c.idx, into);
           }
         }
       }
     } else {
       let target = capAt(s.cap, P.p);
       let stopAt = Infinity;
-      if (P.phase === 'in') {
+      if (P.phase === 'in' && P.drive) {
+        // A drive-through: past the box at the limit, no stop.
+        if (P.p >= P.box) {
+          P.phase = 'out';
+          const ps = this.pitStops[P.stop];
+          ps.tStop = ps.tGo = this.t;
+          s.boxing = '';
+          this.stewards?.served(c);
+        }
+      } else if (P.phase === 'in') {
         stopAt = this.boxBusy(c) ? P.box - 9 : P.box;
         target = Math.min(target, Math.sqrt(Math.max(0, 2 * PIT.brake * (stopAt - P.p))));
       }
@@ -1839,7 +1907,7 @@ export class Race {
     const left = Math.max(1, Math.round(this.laps - (P.dist0 + g.between) / L));
     let rest: Plan | null = null;
     if (s.plan.stints.length > 1 && s.plan.stints[0].laps === 1 && !t.punctured) rest = { stints: s.plan.stints.slice(1), time: s.plan.time };
-    else rest = allPlans(s.model, left, { twoCompounds: this.twoCompounds, used: s.used, ...this.weatherPlan(s.model, left, this.t, c) })[0] ?? null;
+    else rest = allPlans(s.model, left, { twoCompounds: this.twoCompounds, used: s.used, ...this.weatherPlan(s.model, left, this.wxT, c) })[0] ?? null;
     const next: Compound = rest?.stints[0].compound ?? 'hard';
     stop.from = t.compound ?? 'hard';
     stop.to = next;
@@ -1885,7 +1953,7 @@ export class Race {
     const stop = this.pitStops[P.stop];
     stop.tOut = this.t;
     stop.posOut = this.order().indexOf(c.idx) + 1;
-    this.emit('pit', [c.idx], `${this.name(c.idx)} rejoins P${stop.posOut} on ${stop.to}s (stationary ${(stop.tGo - stop.tStop).toFixed(1)} s)`);
+    this.emit('pit', [c.idx], P.drive ? `${this.name(c.idx)} serves the drive-through, rejoins P${stop.posOut}` : `${this.name(c.idx)} rejoins P${stop.posOut} on ${stop.to}s (stationary ${(stop.tGo - stop.tStop).toFixed(1)} s)`);
   }
 
   /** Spin car i now (a scenario hook, e.g. oil on the track; the checks use it). */
@@ -1987,12 +2055,19 @@ export class Race {
         const cause = c.offEvent >= 0 ? c.offEvent : this.causeOf(c);
         const p = Math.min(1, clamp01((c.st.wall - I.wallCrash) / I.wallCrashSpan) * this.scaleOf(c));
         this.addDamage(c, c.st.wall);
-        if (c.rng.next() < p) this.startCrash(c, cause);
+        if (c.rng.next() < p) {
+          this.startCrash(c, cause);
+          this.marshals?.drop(c.st.s, c.d, c.st.wall, this.events.length - 1, true);
+        }
       }
       // Off and back on: off once the centre is past the edge, back on once the whole car is.
       // What put the wheels over the edge is what the off is blamed on.
       if (Math.abs(c.d) <= this.lanes.lim) c.edgeT = NaN;
       else if (Number.isNaN(c.edgeT)) c.edgeT = this.t;
+      if (c.offEvent >= 0) {
+        const info = this.offInfo.get(i);
+        if (info) info.min = Math.min(info.min, c.st.v / Math.max(1, c.plans.envelope(c.st.s, c.st.delta)));
+      }
       if (c.offEvent < 0 && isOffRoad(this.track, c.d)) {
         let cause = this.causeOf(c);
         const near = (t: number) => c.edgeT - t < 1;
@@ -2005,8 +2080,14 @@ export class Race {
           const level = c.lastTouchLevel;
           cause = c.cause = this.emit('contact', [i, j], level ? `Contact: ${this.name(j)} squeezes ${this.name(i)} wide` : `Contact: ${this.name(i)} runs out of room beside ${this.name(j)}`);
           this.events[cause].blame = level ? j : i;
+          if (level && this.stewards) this.stewards.squeeze(cause, j, i);
         } else if (cause < 0 && near(c.lastSlideT)) cause = c.cause = this.emit('slide', [i], `${this.name(i)} slides wide at ${this.cornerName(c.st.s)}`);
         c.offEvent = this.emit('off', [i], `${this.name(i)} off at ${this.cornerName(c.st.s)}`, cause);
+        if (this.stewards) {
+          const ord = this.orders[this.orders.length - 1];
+          const me = ord.indexOf(i);
+          this.offInfo.set(i, { ahead: Array.from(ord.subarray(0, Math.max(0, me))), min: 1, t: this.t });
+        }
         // Gravel, kerb edges, debris in the run-off (phase E2). One draw per off at speed.
         if (c.tyre && c.status === 'run' && c.st.v > PUNCTURE.offSpeed && c.punctureRng.next() < PUNCTURE.off) {
           this.puncture(c, `at ${this.cornerName(c.st.s)}`, 'off the road', c.offEvent);
@@ -2014,7 +2095,16 @@ export class Race {
       } else if (c.offEvent >= 0 && c.status === 'run' && Math.abs(c.d) <= this.lanes.lim) {
         const where = this.events[c.offEvent].text.replace(/^.* off at /, '');
         const pos = this.order().indexOf(i) + 1;
-        this.emit('rejoin', [i], `${this.name(i)} off at ${where}, rejoins P${pos}`, c.offEvent);
+        const rj = this.emit('rejoin', [i], `${this.name(i)} off at ${where}, rejoins P${pos}`, c.offEvent);
+        const info = this.offInfo.get(i);
+        if (this.stewards && info) {
+          // Off by its own doing (a slide, a mistake, a contact it was blamed for), not pushed off.
+          const cause = this.events[c.offEvent].cause;
+          const ce = cause !== undefined ? this.events[cause] : undefined;
+          const own = !ce || ce.type !== 'contact' || ce.blame === i;
+          this.stewards.offEnded(c, rj, info.ahead, info.min, this.t - info.t, own);
+          this.offInfo.delete(i);
+        }
         c.offEvent = -1;
       }
       // Spinning or crashing: rotating, sliding to a stop.
@@ -2038,12 +2128,15 @@ export class Race {
         // sit there for ever (the race could never finish).
         if (c.st.v > 0.5) c.stillSince = NaN;
         else if (Number.isNaN(c.stillSince)) c.stillSince = this.t;
-        else if (this.t - c.stillSince > I.stuckAfter) this.retire(i, true);
+        else if (this.t - c.stillSince > I.stuckAfter && !this.marshals?.red) this.retire(i, true);
       } else if (c.status === 'stopped') {
         // Turning the car round, then waiting for a gap in the traffic.
         const turn = 1.5 * dt;
         c.yaw = Math.abs(c.yaw) <= turn ? 0 : c.yaw - Math.sign(c.yaw) * turn;
-        if (this.t >= c.restartAt && c.yaw === 0 && (this.clearBehind(c) || this.t > c.restartAt + 15)) c.status = 'run';
+        if (this.t >= c.restartAt && c.yaw === 0 && (this.clearBehind(c) || this.t > c.restartAt + 15)) {
+          c.status = 'run';
+          this.stewards?.rejoined(c);
+        }
       }
     }
   }
@@ -2053,7 +2146,8 @@ export class Race {
    * it (not deep in the run-off) brings it out.
    */
   private autoSafetyCar(c: RaceCar): void {
-    if (this.opts.safetyCar !== 'auto' || Math.abs(c.d) > this.track.width / 2 + CAR_WIDTH) return;
+    // With flags on (phase I) race control calls it from what is on track (Marshals.step).
+    if (this.marshals || this.opts.safetyCar !== 'auto' || Math.abs(c.d) > this.track.width / 2 + CAR_WIDTH) return;
     let why = -1;
     for (let k = this.events.length - 1; k >= 0; k--) {
       const e = this.events[k];
@@ -2114,7 +2208,8 @@ export class Race {
           // Likewise a car pulling away from a standstill after a spin.
           const spunRecently = pd.status !== 'run' || this.events.some((e) => e.type === 'spin' && e.cars[0] === passed && this.t - e.t < 10);
           const why = spunRecently ? ' after a spin' : offRecently ? ' after an off' : pd.craft.mistake ? ' after a mistake' : '';
-          this.emit('pass', [passer, passed], `P${pos} ${this.name(passer)} passes ${this.name(passed)}${where}${why}`);
+          const pev = this.emit('pass', [passer, passed], `P${pos} ${this.name(passer)} passes ${this.name(passed)}${where}${why}`);
+          this.stewards?.pass(pev, passer, passed, why);
         }
       }
     }
@@ -2280,6 +2375,130 @@ export class Race {
     const order = this.order();
     this.orders.push(Uint8Array.from(order));
     return order;
+  }
+
+  /** Weather time (s): the race clock plus the red flags' suspensions, which aren't simulated (phase I). */
+  get wxT(): number {
+    return this.t + this.wxOffset;
+  }
+
+  /** The rain now (0–1.5; 0 in a dry race). */
+  rainNow(): number {
+    return this.rain ? this.rain.now(this.wxT) : 0;
+  }
+
+  /** A drive-through can be served: a pit lane, strategy on, not already heading in. */
+  canDriveThrough(c: RaceCar): boolean {
+    return !!this.pitGeom && !!c.strat && !c.strat.boxing && !c.inPit && !c.dnf && !c.finished;
+  }
+
+  /** Call car c in for its drive-through. */
+  serveDriveThrough(c: RaceCar): void {
+    if (this.canDriveThrough(c)) this.callStop(c, 'drive-through', null);
+  }
+
+  /**
+   * The red flag's suspension (phase I, the user's rulings): marshals clear the track, the weather
+   * runs on (the stopped time isn't simulated), and the field restarts standing from grid slots in
+   * the order at the red, each car keeping the laps it is down; behind the safety car when the line
+   * is wet. If the leader would finish on the restart lap, or the rain never eases, the race ends
+   * at the red in that order.
+   */
+  private redRestart(): void {
+    const M = this.marshals!, L = this.track.length;
+    this.restarts++;
+    for (const c of this.cars) if (c.pit) this.exitPit(c);
+    const ord = this.order().filter((i) => !this.cars[i].dnf && !this.cars[i].finished);
+    for (const c of this.cars) {
+      if (c.status === 'out' && !c.cleared) {
+        c.cleared = true;
+        this.emit('cleared', [c.idx], `Marshals clear ${this.name(c.idx)}'s car at ${this.cornerName(c.st.s)}`);
+      }
+    }
+    let suspended = 0;
+    if (this.water && this.rain) {
+      const w = this.water, rain = this.rain;
+      while (suspended < RED.maxSuspend && (rain.now(this.wxT + suspended) > RED.rainCap || w.mean() > RED.restartWater)) {
+        w.step(rain.now(this.wxT + suspended), WATER.step);
+        suspended += WATER.step;
+      }
+      this.wxOffset += suspended;
+    }
+    const lead = ord[0];
+    if (lead === undefined) { M.restarted(); return; }
+    const leaderDist = this.cars[lead].st.dist;
+    const lap = Math.floor(leaderDist / L) + 1;
+    const deficit = (c: RaceCar) => Math.max(0, Math.floor((leaderDist - c.st.dist) / L + 1e-9));
+    if (lap >= this.laps || suspended >= RED.maxSuspend) {
+      ord.forEach((i, k) => {
+        const c = this.cars[i];
+        c.finished = true;
+        c.finishLaps = Math.max(0, lap - 1 - deficit(c));
+        c.finishTime = this.t + 0.001 * k;
+      });
+      this.leaderFinished = true;
+      this.emit('finish', [lead], `The race ends under the red flag: ${this.name(lead)} wins`);
+      M.restarted();
+      return;
+    }
+    const base = lap * L;
+    const wet = !!this.wx && this.wx.level > 0;
+    if (!wet) this.lightsOut = this.t + LIGHTS.count * LIGHTS.every + LIGHTS.holdMin + (LIGHTS.holdMax - LIGHTS.holdMin) * this.rng.next();
+    ord.forEach((i, k) => {
+      const c = this.cars[i];
+      const dist = base - deficit(c) * L - 5 - this.slot * k;
+      const s = ((dist % L) + L) % L;
+      const side = (k % 2 === 0 ? 1 : -1) * Math.min(3.2, this.lanes.lim - 1);
+      Object.assign(c.st, newCarState(s, side - c.lanes.lineD(s), 0, dist));
+      c.d = c.lanes.dOf(s, c.st.delta);
+      c.status = 'run';
+      c.offEvent = -1;
+      c.yaw = c.yawRate = c.drift = 0;
+      c.stillSince = NaN;
+      c.edgeT = NaN;
+      c.following = -1;
+      c.cause = -1;
+      c.exitHold = -Infinity;
+      c.craft.mistake = null;
+      Object.assign(c.craft, newCraft(), { holdTo: dist + 1000 });
+      // Timing: the stretch skipped is reached now (gaps start again from the grid).
+      for (let q = c.cp.length; CP_BASE + q * CP <= dist; q++) c.cp.push(this.t);
+      const kk = Math.floor(dist / L);
+      if (dist >= 0 && kk > c.crossings) {
+        c.lapTimes.push(this.t - c.lastCross);
+        c.crossings = kk;
+        c.lastCross = this.t;
+        c.crossTimes.push(this.t);
+      }
+      if (c.strat) c.strat.nextDecision = this.nextDistAt(dist, this.decisionS);
+      if (wet) { c.startDelay = this.t + 1; c.launch = 1; }
+      else Object.assign(c, this.standingStart(c.entrant, c.rng));
+    });
+    this.pairAhead.clear();
+    this.offInfo.clear();
+    M.restarted();
+    if (this.wx) this.refreshWet();
+    if (wet) {
+      this.emit('flag', [], `Restart behind the safety car, in the order at the red flag${suspended > 0 ? ` (suspended ${Math.round(suspended / 60)} min)` : ''}`);
+      this.deploySafetyCar(2, 'the restart', undefined, true);
+    } else this.emit('flag', [], `Restart: a standing start from the grid, in the order at the red flag${suspended > 0 ? ` (suspended ${Math.round(suspended / 60)} min)` : ''}`);
+  }
+
+  /**
+   * The result with the stewards' time penalties (phase I): finished cars by laps, then finish time
+   * plus penalty; then the rest as `order()` has them. A black-flagged car is last, disqualified.
+   */
+  classification(): { car: number; laps: number; time: number; penalty: number; status: 'finished' | 'running' | 'dnf' | 'dsq' }[] {
+    const st = this.stewards;
+    const rows = this.order().map((i) => {
+      const c = this.cars[i];
+      const penalty = st ? st.time[i] : 0;
+      const status = st?.black[i] ? 'dsq' as const : c.finished ? 'finished' as const : c.dnf ? 'dnf' as const : 'running' as const;
+      return { car: i, laps: c.finished ? c.finishLaps : Math.max(0, c.crossings), time: c.finished ? c.finishTime + penalty : NaN, penalty, status };
+    });
+    const rank = (r: (typeof rows)[number]) => (r.status === 'finished' ? 0 : r.status === 'running' ? 1 : r.status === 'dnf' ? 2 : 3);
+    const pos = new Map(rows.map((r, k) => [r.car, k]));
+    return rows.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.laps - a.laps || a.time - b.time : pos.get(a.car)! - pos.get(b.car)!));
   }
 
   /** Run until everyone finishes (or the time limit). */

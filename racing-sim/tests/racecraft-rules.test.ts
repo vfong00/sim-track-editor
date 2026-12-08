@@ -26,7 +26,7 @@ const SEEDS = Array.from({ length: Number(process.env.RULE_SEEDS ?? 4) }, (_, i)
 /** Which scenario a race is, for the listed moments. */
 const label = new Map<Race, string>();
 const run = ({ scn, image }: ReturnType<typeof load>, seed: number) => {
-  const r = new Race(loadScenario({ ...scn, seed, race: { ...scn.race, laps: 3 } }, image).options).run();
+  const r = new Race(loadScenario({ ...scn, seed, race: { ...scn.race, laps: 3, flags: 'off' } }, image).options).run();
   label.set(r, `${scn.name} seed ${seed}`);
   return r;
 };
@@ -476,7 +476,7 @@ describe('kerbs, from the race log [slow]', () => {
   // need the power down, Yas seeds 1–10 had none).
   const kerbRaces: Race[] = [];
   for (let seed = 1; seed <= 40 && !kerbRaces.length; seed++) {
-    const r = new Race(loadScenario({ ...monza.scn, seed, race: { ...monza.scn.race, laps: 3, incidentRate: 4 } }, monza.image).options).run();
+    const r = new Race(loadScenario({ ...monza.scn, seed, race: { ...monza.scn.race, laps: 3, incidentRate: 4, flags: 'off' } }, monza.image).options).run();
     if (r.events.some((e) => /on the kerb/.test(e.text))) kerbRaces.push(r);
   }
 

@@ -225,7 +225,14 @@ export function trafficControls(me: DriverView, near: Near[], wantDelta: number,
     // Behind a car that is braking, plan my braking at the speed we're both slowing to: a winged
     // car brakes far harder at 360 km/h than at the bottom of the braking zone, and planned at its
     // speed now, an F1 car 50 m behind one braking early for Yas T5 ran into it (phase D).
-    let bb = hazard ? bHaz : attacked ? b / brakeGain : b;
+    // Mid-corner, the braking a follower has is what the cornering leaves over, as for a hazard
+    // (phase I: planned with straight-line braking, Murphy queued 11 m behind Petrov in Yas's T5
+    // hairpin and ran into him when Petrov braked hard for Olsen; rule check: rear-ends). Only
+    // behind a car braking hard at hairpin speeds: applied to any braking car, or flat out through
+    // a kink, it held cars back out of the tow (16 seeds: straight braking 51 → 78, rule 5 1 → 9).
+    // This way rear-ends 6 → 2 of 16 seeds, the other checks unchanged.
+    const turnLimited = (o.aLong ?? 0) < -8 && st.v < 40;
+    let bb = hazard ? bHaz : attacked ? (turnLimited ? bHaz : b) / brakeGain : turnLimited ? Math.min(b, bHaz) : b;
     // Not an attacker (it brakes as late as it dares, by the rules for a move), and planned at the
     // middle of the speeds: at the bottom it kept every car so far back that passes halved at Yas.
     if (!hazard && !attacked && (o.aLong ?? 0) < -3) bb = Math.min(bb, brakeGain * me.model.maxBrake((st.v + o.v) / 2, 0, fx));

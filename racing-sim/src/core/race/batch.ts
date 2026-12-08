@@ -106,6 +106,21 @@ export interface RunResult {
    * averaged over the finishers with six laps or more. Positive: slower at the end.
    */
   lapTrend?: number;
+  /**
+   * Marshalling (phase I): yellow zones and double yellows called, VSCs, safety cars (race
+   * control's and scripted), red flags; penalties given (time, drive-through), track-limit
+   * warnings, black flags; hits on a car stopped or spinning; debris punctures.
+   */
+  yellows?: number;
+  doubles?: number;
+  vscs?: number;
+  safetyCars?: number;
+  reds?: number;
+  penalties?: number;
+  limitWarnings?: number;
+  blackFlags?: number;
+  stoppedHits?: number;
+  debrisPunctures?: number;
   /** Position-change score of this race (see `BatchSummary.chaos`). */
   chaos: number;
   /** Simulated race time (s). */
@@ -167,6 +182,7 @@ export function runOne(options: RaceOptions): RunResult {
     leadChanges: race.events.filter((e) => e.type === 'pass' && /^P1 /.test(e.text)).length,
     ...pitStats(race),
     lapTrend: lapTrend(race),
+    ...flagStats(race),
     chaos: moved / n / randomShuffle(n),
     time: race.t,
     decisions: race.decisions.map((d) => ({ car: d.car, role: d.role, kind: d.kind })),
@@ -341,3 +357,30 @@ export function runBatch(make: (seed: number) => RaceOptions, seeds: number[], o
 
 /** Seeds `from`, `from + 1`, … (`count` of them). */
 export const seedRange = (count: number, from = 1) => Array.from({ length: count }, (_, k) => from + k);
+
+/** Marshalling numbers of a race (phase I; zeros with flags off). */
+export function flagStats(race: Race): Pick<RunResult, 'yellows' | 'doubles' | 'vscs' | 'safetyCars' | 'reds' | 'penalties' | 'limitWarnings' | 'blackFlags' | 'stoppedHits' | 'debrisPunctures'> {
+  const M = race.marshals, S = race.stewards;
+  const ev = race.events;
+  // A contact with a car that was spinning, stopped or out (its status in the frame before).
+  let stoppedHits = 0;
+  for (const e of ev) {
+    if (e.type !== 'contact' || e.cars.length < 2) continue;
+    const f = race.frames[Math.max(0, Math.round(e.t / race.dt) - 1)];
+    if (!f) continue;
+    const st = e.cars.map((i) => f[i * FRAME_STRIDE + 4]);
+    if (st.some((x) => x === STATUS.spin || x === STATUS.stopped || x === STATUS.out || x === STATUS.crash)) stoppedHits++;
+  }
+  return {
+    yellows: M ? M.counts.yellow : 0,
+    doubles: M ? M.counts.double : 0,
+    vscs: M ? M.counts.vsc : 0,
+    safetyCars: ev.filter((e) => e.type === 'safety-car' && /^Safety car(:|$)/.test(e.text) && !/stays out/.test(e.text)).length,
+    reds: M ? M.counts.red : 0,
+    penalties: S ? S.cases.filter((c) => typeof c.penalty === 'number' ? c.penalty > 0 : c.penalty === 'drive').length : 0,
+    limitWarnings: ev.filter((e) => e.type === 'stewards' && / warned /.test(e.text)).length,
+    blackFlags: S ? S.black.filter(Boolean).length : 0,
+    stoppedHits,
+    debrisPunctures: ev.filter((e) => e.type === 'puncture' && / from debris /.test(e.text)).length,
+  };
+}

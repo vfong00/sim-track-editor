@@ -51,7 +51,8 @@ describe('phase H: water on the road', () => {
 });
 
 describe('phase H: a drying race (GT3 at Laguna Seca, light rain for six minutes)', () => {
-  const scn = (seed: number): Scenario => ({ ...load('gt3-laguna-seca-drying'), seed });
+  // Flags off (phase I): these check the rain and the lap times it makes, not yellows or the VSC.
+  const scn = (seed: number): Scenario => { const s = load('gt3-laguna-seca-drying'); return { ...s, seed, race: { ...s.race, flags: 'off' } }; };
   const races = [1, 2].map((seed) => new Race(loadScenario(scn(seed)).options).run());
 
   it('the line dries in 10–15 minutes of racing after the rain stops; off the line stays wet longer', () => {
@@ -114,7 +115,7 @@ describe('phase H: the scenario schema', () => {
   const errs = (weather: unknown) => { const r = parseScenario({ ...base, weather }); return r.ok ? [] : r.errors; };
   it('accepts rain by lap or minute and rejects what it can not run', () => {
     expect(errs({ rain: [{ lap: 1, rain: 0.5 }, { minute: 6, rain: 0 }], water: 1 })).toEqual([]);
-    expect(errs({ rain: [{ lap: 1, rain: 1.2 }] }).length).toBeGreaterThan(0);
+    expect(errs({ rain: [{ lap: 1, rain: 1.6 }] }).length).toBeGreaterThan(0); // above 1 only with flags on (phase I): marshalling.test.ts
     expect(errs({ rain: [{ lap: 1, minute: 2, rain: 0.5 }] }).length).toBeGreaterThan(0);
     expect(errs({ rain: [{ rain: 0.5 }] }).length).toBeGreaterThan(0);
     expect(errs({ rain: [{ lap: 99, rain: 0.5 }] }).length).toBeGreaterThan(0);

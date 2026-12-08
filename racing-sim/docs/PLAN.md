@@ -209,7 +209,21 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     turn, get the car straight early).
   - Reuses A's surface grip layer, plus wet, intermediate and slick tyres (E) and the stop to
     change them (G). Spray makes following harder.
-- **I. Marshalling.** M–L ("Marshalling, flags and penalties" below)
+- **I. Marshalling.** M–L. **Done 2026-12-07.** What landed is in the handoff → "Phase I"; left
+  open: two racecraft checks at 4 seeds (the user's call), DNFs up in long and wet races, hits on
+  stopped cars in the rain, blue flags (first after the sprint). The user's rulings on the
+  opening (2026-12-07): flags on by default (`race.flags: 'off'` replays H); a red flag restarts
+  standing from the grid slots in the order at the red (rolling behind the safety car when wet), the
+  stopped time isn't simulated; a barrier crash parked in the run-off is a single yellow only (VSC for
+  a car at the road edge or debris on the line); track limits: a place gained off the road and not
+  given back within a lap is 5 s, deliberate running wide three warnings then 5 s; a red flag lifts
+  H's rain cap (rain to 1.0, red when the line's water passes what wets clear for a lap); blue flags
+  not in I's core (end of I if time allows, else first after the sprint); penalties 5 s and 10 s at
+  the flag, plus drive-throughs for the worst and a black flag for a driver who piles up too many.
+  Moments: safety-car Yas s4 0:45 T5 (Kowalski into Hughes, three cars spinning on the road): double
+  yellow, then the VSC, Kowalski 10 s. Safety-car Yas s3 3:09.6 T6 (Hughes spins, Quinn 0.2 s and
+  Jovanovic 1.2 s later hit him): no penalty, Jovanovic had barely anywhere to go, so a double
+  yellow binds a driver only about 2 s after it goes out.
   - Flags, VSC, safety car and red flag, penalties judged from the blame already recorded,
     avoiding action and track limits, the stewards' room. Also E's MX-5 T3 queue pile-up: cars
     arriving at a stopped car need a yellow flag to slow them. Today there are no yellows at

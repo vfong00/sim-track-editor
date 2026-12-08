@@ -207,7 +207,7 @@ export class Water {
   /** One step of rain, drainage and evaporation (dt s, rain 0–1). */
   step(rain: number, dt: number): void {
     const h = this.h, pu = this.puddle, n = h.length;
-    const add = WATER.rate * rain * dt, ev = WATER.evap * (1 - rain) * dt, dr = WATER.drain * dt;
+    const add = WATER.rate * rain * dt, ev = WATER.evap * Math.max(0, 1 - rain) * dt, dr = WATER.drain * dt;
     for (let j = 0; j < n; j++) {
       const p = pu[j];
       let x = h[j];

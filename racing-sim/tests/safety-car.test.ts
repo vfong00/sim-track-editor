@@ -98,7 +98,8 @@ describe('Phase 6: safety car', () => {
   });
 
   const field = (sc: 'auto' | 'off'): Scenario => ({
-    ...BASE, events: [], race: { laps: 4, safetyCar: sc },
+    // Flags off (phase I): with the marshals on they call the safety car themselves (marshalling.test.ts).
+    ...BASE, events: [], race: { laps: 4, safetyCar: sc, flags: 'off' },
     drivers: [{ name: 'Ace', car: 'standard', speed: 0.8 }], field: { count: 7, car: 'standard' },
   } as Scenario);
 

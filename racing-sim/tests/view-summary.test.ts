@@ -15,13 +15,13 @@ describe('end-of-race summary', () => {
     expect(raceOver(r, r.frames.length - 2)).toBe(false);
   });
 
-  it('classifies every car once, in the race order, finishers first', () => {
-    expect(s.rows.map((x) => x.i)).toEqual(r.order());
+  it('classifies every car once, in the stewards classification (time penalties added), finishers first', () => {
+    expect(s.rows.map((x) => x.i)).toEqual(r.classification().map((x) => x.car));
     expect(new Set(s.rows.map((x) => x.i)).size).toBe(r.cars.length);
     const firstDnf = s.rows.findIndex((x) => x.dnf);
     if (firstDnf >= 0) expect(s.rows.slice(firstDnf).every((x) => x.dnf)).toBe(true);
     expect(s.rows[0].result).toMatch(/^\d+:\d\d\.\d{3}$/);
-    for (const x of s.rows.slice(1).filter((x) => !x.dnf)) expect(x.result).toMatch(/^\+(\d+\.\d{3}|\d+ laps?)$/);
+    for (const x of s.rows.slice(1).filter((x) => !x.dnf && !x.dsq)) expect(x.result).toMatch(/^\+(\d+\.\d{3}|\d+ laps?)$/);
   });
 
   it('places gained add up to zero and match grid minus finish', () => {
