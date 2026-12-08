@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "MX-5 Cup at Laguna Seca, heavy rain",
+  "description": "The thirty-car MX-5 Cup sprint in heavy rain all race (phase H): the safety car leads the field off for two laps, then it is wets, spray and standing water at the bottom of the Corkscrew. No stops in a sprint; six laps.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "laguna"
+  },
+  "race": {
+    "laps": 6,
+    "gridOrder": "qualifying"
+  },
+  "cars": [
+    {
+      "id": "mx5",
+      "preset": "mx5"
+    }
+  ],
+  "field": {
+    "count": 30,
+    "car": "mx5"
+  },
+  "weather": {
+    "rain": [
+      {
+        "lap": 1,
+        "rain": 0.9
+      }
+    ]
+  }
+}

@@ -18,6 +18,7 @@ export * from './race/race';
 export * from './race/tyres';
 export * from './race/pit';
 export * from './race/strategy';
+export * from './race/weather';
 export * from './race/qualifying';
 export * from './race/sectors';
 export * from './race/collide';

@@ -18,6 +18,7 @@ import { raceOver, raceSummary, summaryHtml } from './summary';
 import { type ChartKind, chartsHtml, fmtValue, type LapChart, lapChart, lapChartData } from './charts';
 import { qualiHtml, qualiSummary } from './quali';
 import { fmtSpeed, setSpeedUnit, speedUnit } from './units';
+import { drawSpray, drawWater, rainAt, rainWords, waterIndex, waterUnder, waterWords } from './weather';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const canvas = $<HTMLCanvasElement>('c');
@@ -522,7 +523,7 @@ function craftTag(mode: string, finished: boolean): string {
   return `<span class="tag ${mode}">${mode === 'attack' ? 'ATK' : 'DEF'}</span>`;
 }
 
-const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car', 'pit', 'release']);
+const FEED_TYPES = new Set(['start', 'jump', 'pass', 'mistake', 'contact', 'off', 'rejoin', 'spin', 'crash', 'retire', 'puncture', 'cleared', 'grip', 'safety-car', 'pit', 'release', 'weather', 'aquaplane']);
 let feedKey = '';
 /**
  * Event feed: passes, mistakes, contact and incidents up to the viewer clock, newest first. An
@@ -580,6 +581,7 @@ function renderHud(s: Session, at: RaceAt, i: number, v: number, pos: number) {
     ${idealRows(s, at, i)}
     ${racecraftRow(s, at, i)}
     ${tyreRows(at, i)}
+    ${weatherRow(s, i)}
     ${damage > 0 ? `<div class="row"><span class="lbl">Damage</span><span>−${(damage * 100).toFixed(1)}% grip</span></div>` : ''}
     ${at.out(i) ? '<div class="row"><span class="lbl">Status</span><span style="color:#ff4d4d">Retired</span></div>' : ''}`;
   renderStats(s, at, i);
@@ -601,6 +603,18 @@ function tyreRows(at: RaceAt, i: number): string {
   return `<div class="row" title="Compound, tyre temperature (they give all their grip from ${lo} to ${hi} °C), tread used and the grip they give now, against a new hard set (softer compounds grip more)"><span class="lbl">Tyres</span><span>${name}<span class="ty ${cls}">${t.temp.toFixed(0)} °C</span> · ${(t.wear * 100).toFixed(0)}% worn · ${grip}</span></div>
     ${strategyRow(at, i)}
     <div class="row" title="Fuel left, in laps at race pace (${t.fuel.toFixed(1)} minutes of racing). The car gets lighter (and quicker) as it burns it."><span class="lbl">Fuel</span><span>${fuelLaps(at, i, t.fuel)}</span></div>`;
+}
+
+/**
+ * The weather where the followed car is (phase H): the rain, the water under its tyres and on the
+ * line the field drives. Only in a race with weather.
+ */
+function weatherRow(s: Session, i: number): string {
+  const r = s.race, w = rainAt(r, s.clock);
+  if (!w) return '';
+  const q = pose(s, i);
+  const under = waterUnder(r, waterIndex(r, s.clock), q.sPos, q.d);
+  return `<div class="row" title="The rain now; the water under this car's tyres and on the line the field is driving (mm). Slicks want under 0.15 mm, inters 0.15–0.8, wets more"><span class="lbl">Weather</span><span>${rainWords(w.rain)} · ${waterWords(under)} here (${under.toFixed(2)} mm) · line ${w.line.toFixed(2)} mm</span></div>`;
 }
 
 /** Fuel left in laps: fuel is minutes of running at the class's reference race lap on this track (phase E), so laps = minutes / that lap. */
@@ -776,7 +790,12 @@ function frame(now: number) {
 
     camFrom = { session: s, follow: followIdx, mode: camMode };
     drawTrack(ctx, s.track, s.cam, showLine ? s.lanes.line : undefined, r.sectorEnds.slice(0, 2), showCurvature);
+    drawWater(ctx, s.cam, r, s.clock);
     if (showEffects) drawSkidMarks(ctx, s.cam, skidMarksAt(r, s.clock), s.clock);
+    if (showEffects && r.water) {
+      const wk = waterIndex(r, s.clock);
+      for (let i = 0; i < n; i++) if (poses[i].status < STATUS.crash) drawSpray(ctx, s.cam, poses[i].p, poses[i].heading, waterUnder(r, wk, poses[i].sPos, poses[i].d), poses[i].v, r.size.length);
+    }
     for (let p = n - 1; p >= 0; p--) {
       const i = order[p];
       drawCar(ctx, s.cam, poses[i].p, poses[i].heading, r.cars[i].entrant.color, r.size.length, r.size.width, i === followIdx && camMode !== 'all', poses[i].status, liveryOf(r)[i], brakeAt(r, i, s.clock));

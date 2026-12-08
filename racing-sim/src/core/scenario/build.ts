@@ -249,6 +249,9 @@ export function scenarioLanes(s: Scenario, track: Track): LaneSet {
   return carLanes(s, track, mainCar(s));
 }
 
+/** Rain at the start at or over this (phase H) makes it a rolling start behind the safety car. */
+export const WET_START = 0.7;
+
 /** Race options for a scenario on a built track (pass `lanes` to reuse a lane set built for it). */
 export function scenarioRaceOptions(s: Scenario, track: Track, lanes?: LaneSet): RaceOptions {
   lanes ??= scenarioLanes(s, track);
@@ -259,6 +262,12 @@ export function scenarioRaceOptions(s: Scenario, track: Track, lanes?: LaneSet):
     e.type === 'grip' ? { lap: e.lap, type: 'grip', value: e.value, note: e.note }
       : e.type === 'safety-car' ? { lap: e.lap, type: 'safety-car', laps: e.laps, note: e.note }
       : { lap: e.lap, type: e.type, car: index.get(e.driver)!, note: e.note });
+  // Heavy rain at the start (phase H, the user's ruling): a rolling start behind the safety car,
+  // out for two laps.
+  const w = s.weather;
+  const startRain = w ? (w.rain.filter((r) => (r.lap ?? 1) <= 1 && (r.minute ?? 0) <= 0).at(-1)?.rain ?? 0) : 0;
+  const wetStart = startRain >= WET_START;
+  if (wetStart) events.unshift({ lap: 1, type: 'safety-car', laps: 2, note: 'heavy rain' });
   return {
     track,
     lanes,
@@ -269,10 +278,11 @@ export function scenarioRaceOptions(s: Scenario, track: Track, lanes?: LaneSet):
     incidents: s.race.incidents ?? true,
     incidentRate: s.race.incidentRate ?? 1,
     safetyCar: s.race.safetyCar ?? 'off',
-    start: s.race.start ?? 'grid',
+    start: wetStart ? 'rolling' : s.race.start ?? 'grid',
     tyres: { trackTemp: s.race.trackTemp, wear: s.race.tyreWear, fuel: s.race.fuel },
     strategy: s.race.strategy === false ? false : { twoCompounds: s.race.twoCompounds ?? false },
     events,
+    ...(w ? { weather: { rain: w.rain.map((r) => ({ ...r })), ...(w.water !== undefined ? { water: w.water } : {}) } } : {}),
     ...(s.track.sectors ? { sectors: s.track.sectors } : {}),
   };
 }

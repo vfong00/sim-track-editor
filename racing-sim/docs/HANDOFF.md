@@ -2,12 +2,12 @@
 
 Work on `main` in `racing-sim/` (the old `racing-sim` branch is merged and gone). Fetch first:
 the user works from two computers. Phases 0–7 are done (7 as a CLI), plus the work since Phase 6
-and sprint phases A–G. What landed for each is in git history (the docs at c0417b2 have A–D in
-full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E and F in the commits that ended them);
-G's and F2's are below.
+and sprint phases A–H. What landed for each is in git history (the docs at c0417b2 have A–D in
+full: `git show c0417b2:racing-sim/docs/HANDOFF.md`; E, F and G in the commits that ended them);
+H's and F2's are below.
 `docs/PLAN.md` → **Feature map** lists what is next.
 
-**Phase G (pit stops, strategy and tyre management) is built; next phase H**, rain. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
+**Phase H (rain) is built; next phase I**, marshalling. Phases A–K are in `docs/PLAN.md` → Feature map → "Next: the racing sprint".
 They run in order: each one changes what the next one tunes against. Reordered 2026-11-29 (the
 user's call): E2, then F the real-map remap of the watch tracks, G pit stops, strategy and tyre
 management on F's real pit lanes, H rain, I marshalling, J width that varies along the lap (the
@@ -58,117 +58,148 @@ its goal and scope from `docs/PLAN.md`, what the last phase left open, the files
 from, and what done looks like. Keep it to about 15 lines and point to this file and the plan
 rather than copying them.
 
-> Racing sprint, phase H (rain). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase G: what
-> landed" and its watch list) and phase H in the sprint section of `racing-sim/docs/PLAN.md`.
+> Racing sprint, phase I (marshalling). Read `racing-sim/docs/HANDOFF.md` (sprint loop, "Phase H:
+> what landed" and its watch list) and phase I in the sprint section of `racing-sim/docs/PLAN.md`
+> (and "Marshalling, flags and penalties" further down).
 >
-> Goal: rain that isn't a flat slowdown. Grip that varies across the road (the rubbered line, paint
-> and kerbs slippery in the wet, standing water in places, a dry line forming as it dries), so
-> drivers go off line and lines go more V-shaped; wet and intermediate tyres beside G's three
-> slicks, and the stop to change them on G's pit lanes (the team calls the crossover); spray that
-> makes following harder. Reuses A's surface grip layer (`gripLog`, the drying Silverstone scenario).
+> Goal: flags and stewards. Local yellows at an incident (no passing, slower through it, double
+> yellow for a car on the road), the virtual safety car, the safety car called by what happened
+> rather than by the scenario, and the red flag (stop, restart from the grid order); penalties
+> judged from the blame already recorded (collisions, squeezes, track limits, unsafe rejoins and
+> G's unsafe releases), 5 or 10 s at the flag, and a stewards' room in the result panel. Debris from
+> contacts that can puncture (E2) until cleared under a yellow. H capped rain at "heavy, still
+> raceable" until red flags: decide with the user whether a red flag lifts that cap.
 >
-> Open with one message (sprint loop step 1) and wait for the user's go: what G left open (below),
-> the design, how it's measured (`batch` against `baselines/phase-g/` if the user saved them, else
-> `phase-f/`), and the questions (how wet tracks get and how fast they dry, the crossover lap,
-> whether a wet race needs the safety car to start). Start the viewer (`racing-sim-dev`) when
-> posting moments, link them as `?scenario=<name>&seed=N`, and stop it once the user says go.
+> Open with one message (sprint loop step 1) and wait for the user's go: what H left open (below),
+> the design, how it's measured (`batch` against `baselines/phase-h/`), and the questions. Start the
+> viewer (`racing-sim-dev`) when posting moments, link them as `?scenario=<name>&seed=N`, and stop it
+> once the user says go.
 >
-> Left open from G: two racecraft rule checks failing on lap 1 with mixed cold compounds (watch list
-> 8: the user's call whether it's a racecraft fix or the limits); GT3 undercuts never work; short
-> races nearly always plan push +1; the viewer's pit-lane drawing not yet checked by eye; F's tight
-> corners ~30% slow. Done: rain in a few scenarios, tests, `batch`, a watch list, the full suite,
-> I's kickoff.
+> Left open from H: one racecraft rule check still failing (rear-ending a braking car in a queue,
+> watch list 9); the racecraft fix moved dry races (pinches down, swap-backs up: watch list 6–8);
+> wet races run 2–3× slower; G's softs overheat in the dry at Silverstone; GT3 undercuts never
+> work. Done: flags and penalties in a few scenarios, tests, `batch`, a watch list, the full
+> suite, J's kickoff.
 
-## Phase G: what landed (2026-12-06)
+## Phase H: what landed (2026-12-06)
 
-Pit stops for tyres down F's real pit lanes, three compounds, a team that plans and re-plans the
-stops, and a driver who pushes or saves within the plan. On by default in every race on a map
-track (`race.strategy: false` turns it off); a track without a pit lane gets the push levels and
-compounds but no stops. The user's rulings are in the sprint section of `docs/PLAN.md` (phase G).
+Rain: water on the road that varies across it and along the lap, wet and intermediate tyres, the
+teams' crossover calls on G's pit lanes, aquaplaning and spray. A scenario turns it on with
+`weather` (rain by lap or minute, 0–1, optional starting water in mm); a race without it never
+builds any of it, and the dry fingerprints are unchanged by the weather code. The user's rulings
+are in the sprint section of `docs/PLAN.md` (phase H).
 
-- **Pit lane** (`src/core/race/pit.ts`): F's lane polyline resampled to 1 m. The car leaves the
-  road where the lane clears the road edge by 1.5 m (`pIn`) and rejoins at `pOut`; Monza's lane is
-  642 m between the two, Yas 952, Laguna 1,020, Silverstone 1,133. Speed limit 80 km/h for F1, 60
-  for the rest, over 400 m round the lane point nearest the start line (`PIT.zone`; the whole lane
-  made a stop cost 37–48 s), held from 5 m before the line. Boxes 14 m apart (fewer with more
-  teams), slot 0 nearest the exit; a team is a car id shared by at most two drivers. Pit cars are
-  logged with **s = −1 − lane metres** (negative) and d = the offset toward the box: anything that
-  reads frames must skip s < 0 (`scan.ts`, `batch.ts`'s lap-1 pinches, the viewer's effects do).
-  They are out of the racing (neighbours, passes, trains, collisions). Monza's stop costs ~21.6 s
-  against staying out (29 s in the lane), Yas ~40 s in the lane, GT3 Laguna ~58 s.
-- **Stops**: stationary F1 2.4 ± 0.25 s, others 12 ± 1 (no blankets, one crew); 3% slow (+3–8 s
-  F1, +5–10 s others); the crew releases into a car coming down the lane 5% of the time (an unsafe
-  release: logged with blame, the penalty is phase I). Queueing behind a team-mate in the box
-  (double stacking). The safety car makes a stop cheap (`pitLossSC`), and teams take it.
-- **Compounds** (`COMPOUNDS` in `tyres.ts`): soft +3% grip, a third of the hard's life, window 75–95
-  °C; medium +1.5%, 58% life, 80–100 °C; hard is E's tyre (85–105 °C). F1 starts on blankets at 70 °C.
-  `race.twoCompounds: true` (F1's rule, on in the F1 long races) makes every finisher use two.
-- **Team** (`src/core/race/strategy.ts`): brute-force plans, 0–2 stops, every compound sequence,
-  push −1/0/+1 per stint, the best stint lengths; no set past 90% worn (the puncture zone) except
-  the last, which may run 2 laps past it (the user: near the flag the risk is worth it). The start
-  plan is a seeded pick among those within 2.5 s of the best, so teams differ. Once a lap the team
-  re-plans from the live tyres and calls: undercut (a car ahead within 3.5 s and our stop within 4
-  laps, if two laps on new tyres beat the gap), cover (the car behind pitted while within 4.5 s:
-  cover if its undercut works, else stay out for the overcut), the safety car's cheap stop, a
-  puncture, or worn tyres.
-- **Driver** (`Race.drive`, every second from lap 2): starts from the plan's push level and moves
-  it with what they feel: a final set they must make last → save; grip to spare → push; a rival
-  within a second → a fight-or-save draw (more likely later, for a higher place and with tyre to
-  spend: the user's rulings); the last lap → push; a tyre over its window → ease off until it is
-  back inside (hysteresis: without it drivers flipped every 5 s). Less consistent drivers misread
-  the wear (±25% sd at consistency 0). Push levels (`PUSH`): saving drives under race pace and
-  brakes earlier and gentler, pushing closes part of the margin to the qualifying limit; measured
-  by `scripts/push-levels.ts`: −2 is 1.2% slower on 75% of the wear, +2 0.3% quicker on 125%.
-  Push goes back to 0 at the flag.
-- **Punctures**: with a pit lane, a punctured car limps to its box (the user's ruling), unless
-  it's the last lap.
-- **Viewer**: cars drawn in the lane (blended across from the road over the lane's first and last
-  40 m), PIT tag and compound chip in the tower, the follow panel's Strategy row ("S12 → M28 ·
-  pushing"), pit and release events in the feed. Not checked by eye this phase: the browser pane
-  was hidden all session; a node check of the drawing math (`pose()`) found every stop smooth.
-- **Scenarios**: `f1-constructors-monza-long` (40 laps, two compounds; since the F2 merge a test
-  fixture, out of the viewer's list by the user's cleanup), new
-  `f1-constructors-yas-long` (35 laps, two compounds) and `gt3-laguna-seca-long` (28 laps; tyres
-  wear 1.8× on an abrasive surface, so a set lasts half an hour and GT3 stops at all).
-- **Batch** (16 seeds against `baselines/phase-f/`, paired): short races change through compounds
-  and pushing, not stops (nobody stops in 10 laps). Lap trend flips from faster at the end
-  (−0.07 to −0.39 s, fuel) to slower (+0.15 to +0.79 s: softs wear out in 10 laps); fastest laps
-  ~1% quicker everywhere; lap-1 pinches up (Monza +21%, safety-car Yas +76%: cold tyres of three
-  compounds on the grid); stuck time up (Monza +78%, Yas +28%: partly how it's measured, a quicker
-  plan behind now includes push and compound); Monza passes −11%, Yas +20%. Long races (6 seeds):
-  ~1 stop per car everywhere (one-stoppers win), undercuts 1–1.7 a race; an undercut got ahead 5
-  times in 10 at Monza, 2 in 8 at Yas, 0 in 6 for GT3. New metrics in the baselines: stops per
-  car, lane time, undercut tries and successes, wear spread at the flag, late punctures.
-- **Checks**: `tests/pit-stops.test.ts` (the lane, the speed limit, no contact in the lane, the exit
-  line, two compounds, a puncture reaches the box, determinism, strategy off) and
-  `tests/strategy.test.ts` (the planner). Fixed on the way: `gapTo` gave NaN within 10 m of the car
-  ahead; the E2 punctures check now allows a crash on the punctured lap; view-at's seed 46 → 48.
-- **Open**: two racecraft rule checks fail (below, watch list 8); GT3 undercuts never work (the
-  team's out-lap estimate is too kind with no blankets); plans almost always pick push +1 in short
-  races; no two-stop race seen; more re-plans make a long race ~25% slower to run (46 s for Monza's
-  40 laps); the 3-lap test races' drivers flip push on softs (they overheat at +2 within ~8 s).
+- **Water** (`Water` in `src/core/race/weather.ts`): a grid of 0.5 m cells across the road per
+  node. Rain adds 0.008 mm/s at strength 1; a film drains slowly (`drain` 1/1200 s), deeper water
+  runs off faster (times depth²), the last film evaporates once it stops; a few slow-draining
+  puddles per track, seeded from the track (by an edge, now and then right across). Each tyre
+  passing pushes 1.5% of a cell's water off (`clear`), so a dry line forms in the two tyre tracks
+  where the cars run. Heavy rain reaches standing water on the line in about 5 minutes and settles
+  at 2.8 mm; once it stops the line dries in about 10–17 minutes of racing (Silverstone wet: 10;
+  GT3 Laguna drying: 17), and off the line is still 0.4–0.6 mm when the line is dry enough for
+  slicks.
+- **Grip across the road**: each surface cell's grip comes from its kind (asphalt, the rubbered
+  line ±1.2 m round the geometric line, paint, kerbs), the water on it and the tyre family
+  (`WET_GRIP`, `cellGrip`): wet rubber 0.9×, wet paint 0.6×, wet kerbs 0.62× on top of their dry
+  grip. Wet surfaces per tyre family are rebuilt every 15 s (`refreshWet`); each car's lanes are
+  the lane set on its family's surface (`wetLanes`), so the plans see the grip where they go.
+- **Lines**: four line levels by the water the field feels (dry, damp, wet, standing water;
+  `LEVELS`, with hysteresis: a level drops only once the lower line has dried too). The damp,
+  wet and soaked lines are the fast line solved on a reference wet surface for that level and
+  family (`wetLine`, kept on disk with the dry ones). "The water the field feels" is the median
+  over running cars of each car's water under its tyres, smoothed over 40 s (`wetFeel`): measured
+  on the geometric line it read 0.6 mm where the cars on the drying band drove on 0.15.
+- **Tyres** (`COMPOUNDS`): inter (window 55–85 °C, half a hard's life) and wet (40–72 °C, 0.45);
+  `WET_GRIP` gives slicks the dry and the barely damp, inters 0.05–0.7 mm, wets above. Water cools
+  tyres (`TYRE.wetCool`), and tyre work scales with the surface grip, so wets don't overheat in
+  the rain and do on a drying line. The two-compound rule is off once a car uses a rain tyre.
+- **Team calls**: the planner takes a weather cost per compound per lap (`weatherCost`), from the
+  forecast of the line's water (`lineForecast`: the scenario's rain and the field clearing the line)
+  and the grip each tyre gives at that water and its settled temperature (`lineGrip`). Each team
+  misjudges it a little and lags by risk (`CarStrategy.wx`: risk-takers call early, cautious ones
+  later); undercut and cover calls are off while the line is wet. Stops read "slicks: the line is
+  drying", "inters: …". Silverstone wet: the bold teams stop on lap 7, most at the end of lap 8,
+  about a lap after slicks matched wets; GT3 Laguna drying: stops spread over laps 6–10, some
+  starting on wets, most on inters.
+- **Start**: heavy rain at the start (0.7 or more, `WET_START` in `build.ts`) makes the start rolling,
+  behind the safety car for 2 laps. Rolling-start cars took their speed from the dry plan and slid
+  off in the last corner: fixed (the wet plan's speed where they are).
+- **Aquaplaning** (`aquaplane`): above 55 m/s through water deeper than the tyre clears (slick 0.8,
+  inter 2, wet 3.5 mm), grip falls to as little as 45%. A driver who aquaplanes somewhere lifts
+  there on later laps while it stays deep (`liftForPuddle`): before that every car aquaplaned at
+  Silverstone T14 on every lap.
+- **Spray** (`SPRAY`, `sprayFrom`, used in `raceCraft`): behind a car on a wet road, by its water and
+  speed, thinning back to 70 m and to the side: a margin off the follower's speed (`pace`
+  0.009: measured 0.4–0.5 s a lap within a second behind in heavy rain), mistakes ×(1 + 2.2 ×
+  spray) (about double), and fewer attacks (it can't see). No new random draws.
+- **G's lap-1 racecraft checks** (the user's call: a racecraft fix, not the limits): the squeezes
+  came from a car keeping its offset from a line that sweeps across the road, carried into the
+  car alongside. Rule 3's hold now also counts a car about to be alongside (`HOLD_AHEAD`), and a
+  car whose line would carry it toward a car alongside (or about to be) holds its place across the
+  road, with a feed-forward of the line's sweep (`Controls.deltaRate`: the lateral controller
+  couldn't follow it otherwise). Squeezed off: 9 → 0 at 16 seeds; rule 5 6 → 1; rule 3 1 → 0;
+  rear-ends on a braking car 10 → 6; corner capacity 5 → 7, rule 2 1 → 2.
+- **Viewer** (`src/view/weather.ts`): the water on the road, darker and bluer the deeper (the
+  drying line shows as a dark band with wet edges); spray behind the cars (with effects on); I and
+  W chips (green, blue); a Weather row in the follow panel (rain, water under the car, on the
+  line); weather and aquaplane events in the feed and timeline. Checked by eye in the preview at
+  Silverstone wet, laps 1–10.
+- **Scenarios**: `f1-constructors-silverstone-wet` (14 laps: steady rain, easing on lap 4, stopping
+  on lap 5), `f1-constructors-yas-long-rain` (35 laps, rain laps 12–21), `gt3-laguna-seca-drying` (20
+  laps, light rain for 6 minutes), `mx5-cup-laguna-seca-wet` (heavy rain all race, safety-car
+  start). The first and last are in the fingerprint set, which now also hashes the weather logs.
+- **Batch** (dry, 16 seeds against `baselines/phase-g/`; the long races 6): the weather code changes
+  nothing dry; the racecraft fix does. Lap-1 pinches −54% to −76% (Yas −29%, Yas long flat), contacts
+  −24% to −46% (safety-car Yas +33%), swap-backs +25% to +80%, passes +7% to +32% (Monza +32%,
+  Yas +25%), GT3 Laguna lead changes 0.1 → 0.9 a race, MX-5 DNFs 0.50 → 0.94 (± 0.27). Saved to
+  `baselines/phase-h/` with the wet scenarios (8 seeds; Yas long rain 4): per race, Silverstone wet 57.6 passes, 4.0 contacts, 1.0 spins; MX-5 heavy rain 180 passes, 11.1
+  spins, 29 incidents (in about four green laps: watch list 5); GT3 drying 56.4 passes, 5.0 spins;
+  Yas long rain 87.3 passes, 14.0 contacts, 5.3 spins.
+- **Tools**: `scripts/wet-report.ts <scenario> [seed] [weather JSON] [laps]` prints a wet race's story
+  (water and rain every minute, line levels, stops and why, lap times by compound).
+- **Checks**: `tests/weather.test.ts` (tyres in the wet, aquaplaning, spray, the soak time, a drying
+  race: the line dries in 7–17 minutes and off it stays wet, wet laps slower, stops for slicks
+  after the rain on several laps, line levels logged, determinism; the wet start; the schema).
+  The schema now also rejects a rain point with neither a lap nor a minute.
+- **Open**: one racecraft check still fails at its 4 default seeds (rear-ending a braking car:
+  watch list 9); wet races run 2–3× slower (the wet surfaces and re-plans every 15 s; Silverstone
+  wet's 14 laps take ~55 s); no inters at Silverstone wet (wets straight to slicks: one stop beats
+  two); slicks' out-laps on a damp track with no blankets cost GT3 20–30 s; everyone's first time
+  through a puddle is an aquaplane; G's softs and mediums overheat (100–107 °C) at Silverstone in
+  the dry too; in a crossover a car on slicks and one on wets differ by more than CLASS_GAP, so
+  G's multiclass rule treats them as different classes (the slower holds its line, no defence).
 
-### Watch list (end of G)
+### Watch list (end of H)
 
-Race clock. Long races at seed 1. Monza long (1–4) is a fixture since the F2 merge, so the viewer
-can't open it by URL: run it with `npx tsx scripts/decisions.ts tests/fixtures/scenarios/f1-constructors-monza-long.json 1 ...`
-or put it back in `scenarios/`.
+Race clock, seed 1. Open with `?scenario=<name>&seed=1`.
 
-1. Monza long s1, 23:02–24:52, laps 17–18: Kowalski undercuts Nakamura, who pits a lap later and
-   comes out behind.
-2. Monza long s1, 23:50, lap 18: Alvarez's slow stop (7.3 s) drops the leader to P5; he still wins.
-3. Monza long s1, 34:56–36:45, laps 26–27: Eriksen undercuts Ito onto softs; Ito covers a lap later.
-4. Monza long s1, 44:31, lap 33: Ito's second stop, softs for softs at 51% worn, 7 laps from the end.
-5. Yas long s1, 25:50, lap 18: Alvarez's slow stop (7.2 s), keeps the lead
-   (`?scenario=f1-constructors-yas-long&seed=1`).
-6. GT3 long s1, 17:59–19:30, laps 12–13: Fontaine undercuts Hughes, Hughes covers
-   (`?scenario=gt3-laguna-seca-long&seed=1`). GT3 undercuts never got ahead in 6 seeds.
-7. GT3 long s1, 25:03, lap 17: Bianchi's slow stop, 20.8 s stationary.
-8. Racecraft checks (3-lap test races, `tests/racecraft-rules.test.ts`): Yas s1 0:15.8 Nakamura
-   squeezes Jovanovic wide, Yas s4 0:17.6 Hughes squeezes Petrov, Monza s2 0:26.2 Quinn squeezes
-   Garcia (all lap 1, the squeezer mostly on the colder, harder compound), and Monza s1 3:03
-   Kowalski on Nakamura at T1 (rule 2). Squeezed off: 4 against a limit of 1; rule 2: 1 against
-   0.45. With strategy off both pass; with equal-grip compounds other moments fail instead.
+1. Silverstone wet (`f1-constructors-silverstone-wet`), 1:29–1:40, lap 1: the whole field
+   aquaplanes at T14, one after another (everyone's first time through the puddle; from lap 2 they
+   lift there). Is a first-lap surprise for all twenty right, or should a driver lift seeing the car
+   ahead go?
+2. Silverstone wet, 0:00–7:35: steady rain, then easing; spray behind every car (effects on), and
+   the water shading: the line drying from lap 5 as a dark band with wet edges.
+3. Silverstone wet, 12:04–12:27, laps 7–8: Fontaine, Ito, Hughes and Olsen gamble on slicks a lap
+   early; the leaders stop at 13:33–13:44, the rest 14:01–14:22. Did the gamble pay? (Fontaine P6.)
+4. GT3 drying (`gt3-laguna-seca-drying`), 10:36–15:36, laps 7–10: stops spread over four laps;
+   Walsh first from P16, Bianchi and Weber last from P1 and P2. Watch a slick out-lap on the damp
+   track (GT3s have no blankets: 20–30 s lost).
+5. MX-5 heavy rain (`mx5-cup-laguna-seca-wet`), 0:00–5:19: the safety-car start, two laps, the
+   restart; then 6:49–6:55, lap 3: five spins at T8 (the Corkscrew) in six seconds. Too many? The
+   batch has 11 spins and 180 passes a race in about four green laps.
+6. Yas long rain (`f1-constructors-yas-long-rain`), 16:24–18:18, laps 12–13: the field splits
+   between inters and wets as the rain builds (the leader Alvarez takes wets), then from 35:01,
+   laps 23–25, back to slicks. 11 aquaplanes a race here.
+7. Monza (`f1-constructors-monza`) s2, 0:14–5:57, laps 1–5: Abreu and Alvarez swap the lead 12
+   times on the straights. Swap-backs are up 80% at Monza since the racecraft fix (passes +32%):
+   real tow battles or ping-pong?
+8. GT3 Laguna (`gt3-laguna-seca`) and MX-5 Laguna: lap-1 pinches down ~70% and contacts down
+   since the racecraft fix; GT3 lead changes 0.1 → 0.9 a race, MX-5 DNFs 0.50 → 0.94. Watch lap 1
+   at any seed: does holding a place across the road look right through T2–T3?
+9. Racecraft check still failing (`tests/racecraft-rules.test.ts`, rear-ends on a braking car,
+   limit 0): Yas s1 2:07, Murphy into Petrov in a queue at the T5 hairpin. Not a lateral move:
+   G's check, not the fix. Proposal: a queue-braking fix in phase I (cars arriving at a slowing
+   queue), keeping the limit at 0.
 
 ## Phase F2: what landed (2026-11-30)
 
@@ -306,6 +337,11 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   the race side (calls, the driver's push, the lane) is in `Race` (`decide`, `drive`, `pitStep`).
   Logs: `Race.pitStops`, `Race.stratLog` (each plan and why), `planLog` (push). Pit cars have s < 0
   in the frames. `scripts/push-levels.ts` re-measures `PUSH` after a tyre or pace change.
+- **Rain** (phase H): water, rain, tyre grip in the wet, aquaplaning and spray in
+  `src/core/race/weather.ts`; the race side (wet surfaces and lanes, line levels, the teams' wet
+  calls, puddles drivers learn) in `Race` (`weatherStep`, `refreshWet`, `wetLanes`). Logs:
+  `Race.rainLog` (rain, water on the line and the road every 15 s), `waterLog` (the water grid).
+  Scenarios take `weather: { rain: [{ lap | minute, rain }], water? }`. Dry races never build any of it.
 - **Viewer** (`src/view/`): reads only logs (`RaceAt` in `at.ts`); stats, tower, minimap and
   the result panel are DOM-free modules (`stats.ts`, `tower.ts`, `minimap.ts`, `summary.ts`).
 - **Batch runs** (`src/core/race/batch.ts`, CLI `batch`): one track and lane set, many seeds;

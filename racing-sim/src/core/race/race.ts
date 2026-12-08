@@ -7,11 +7,16 @@ import { makeRng, type Rng } from '../rng';
 import type { Track } from '../track/track';
 import { type CarState, type Controls, newCarState, stepCar } from './car';
 import { type Contact, resolveCollisions } from './collide';
-import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, RUNOFF } from './lanes';
+import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, LINE_BRAKE_USE, lineBounds, RUNOFF, surfaceFor } from './lanes';
+import { fastLine } from '../track/fastline';
+import { storedOffsets } from '../track/linecache';
+import { pathFromOffsets } from '../track/line';
+import type { Surface } from '../track/surface';
+import { AQUA, aquaplane, FAMILIES, familyOf, LEVELS, lineForecast, Rain, referenceSurface, roadKinds, ROAD, settled, type TyreFamily, Water, WATER, type WeatherOptions, WET_GRIP, weatherCost, wetSurface } from './weather';
 import { DT } from './lap';
-import { BLANKETS, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
+import { ALL_COMPOUNDS, BLANKETS, isRainTyre, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
-import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, plans as allPlans, type Push, PUSH, pushIndex, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
+import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
 
 export interface RaceOptions {
   track: Track;
@@ -69,6 +74,12 @@ export interface RaceOptions {
    * stops, a punctured car retires.
    */
   strategy?: false | { twoCompounds?: boolean };
+  /**
+   * Rain (phase H): the rain through the race and the water on the road at the start. Water lies
+   * on the road cell by cell (weather.ts); grip, the fast line, tyre temperatures, the teams' plans
+   * and spray follow it. Absent: a dry race, exactly as before.
+   */
+  weather?: WeatherOptions;
 }
 
 /** Qualifying: the flying run-up to the line (m). Within CP_BASE, so the checkpoints cover it. */
@@ -111,7 +122,7 @@ export type ScriptedEvent =
   | { lap: number; type: 'spin' | 'retire'; car: number; note?: string }
   | { lap: number; type: 'safety-car'; laps: number; note?: string };
 
-export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish' | 'pit' | 'release';
+export type RaceEventType = 'start' | 'jump' | 'contact' | 'pass' | 'mistake' | 'slide' | 'off' | 'rejoin' | 'spin' | 'crash' | 'retire' | 'puncture' | 'cleared' | 'grip' | 'safety-car' | 'lap' | 'finish' | 'pit' | 'release' | 'weather' | 'aquaplane';
 
 export interface RaceEvent {
   t: number;
@@ -219,6 +230,8 @@ export interface RaceCar {
   model: CarModel;
   plans: LanePlans;
   st: CarState;
+  /** Rain (phase H): the water under the tyres as the driver feels it (mm, smoothed over WET_FEEL s). */
+  wetFeel: number;
   /** Lateral position (derived from st each tick, for neighbours and the log). */
   d: number;
   /** When the car moves off the grid: lights out plus its reaction (negative reaction = a jump start). */
@@ -350,6 +363,8 @@ export interface CarStrategy {
   /** Easing off for a hot tyre: set past the window's top + 3 °C, cleared once back inside it (without the gap the driver flipped between pushing and saving every few seconds). */
   hot: boolean;
   stops: number;
+  /** How the team reads the weather (phase H): see `newStrategy`. */
+  wx: { lag: number; rainErr: number; rainShift: number };
   rng: Rng;
 }
 
@@ -475,6 +490,45 @@ interface StrategyBase {
 }
 const strategyBases = new WeakMap<LaneSet, Map<string, StrategyBase>>();
 
+/** Rain (phase H): a race's wet state. */
+interface WetState {
+  base: Surface;
+  kinds: Uint8Array;
+  /** Line level (LEVELS): which fast line the cars drive. */
+  level: number;
+  /** A surface per tyre family over the water at the last refresh (null: the road is dry). */
+  surfaces: Record<TyreFamily, Surface> | null;
+  /** Lanes per line and tyre family, for the current surfaces. */
+  lanes: Map<LaneSet, Map<TyreFamily, LaneSet>>;
+  nextStep: number;
+  nextRefresh: number;
+  nextLog: number;
+  /** The water on the line at each log (the team's view of the trend). */
+  history: { t: number; h: number }[];
+  rainSaid: number;
+  drySaid: boolean;
+  aquaT: Map<number, number>;
+  /** Puddles each car has aquaplaned in (AQUA_BIN-metre bins along the lap, per car): it lifts there after. */
+  puddles: Set<number>[];
+  /** Water under each car this tick (mm). */
+  under: Float64Array;
+}
+/** Wet fast lines per class lane set (phase H). */
+const wetLines = new WeakMap<LaneSet, Map<string, LaneSet>>();
+/** Aquaplaning harder than this (grip share) teaches the driver the puddle; bins of this many metres; looking this many s ahead. */
+export const AQUA_LEARN = 0.9, AQUA_BIN = 25, AQUA_LOOK = 1.5;
+/** Rain (0–1) above which a team will go onto rain tyres before the road is damp, and at or under which it will go back to slicks. */
+export const CHANGE_RAIN = 0.05, SLICK_RAIN = 0.15;
+/** The water a driver feels (and the team hears about) is the water under the car, smoothed over this many seconds. */
+export const WET_FEEL = 40;
+/** Seconds between new wet surfaces (and re-plans for them), and between rain and water logs. */
+export const WX_REFRESH = 15;
+export const WX_LOG = 15;
+/** Water snapshots for viewers: one row every this many track nodes. */
+export const WATER_LOG_NODES = 4;
+/** The line levels in words. */
+export const LEVEL_WORDS = ['Dry line', 'Damp track', 'Wet track', 'Standing water'];
+
 /**
  * A driver's tyre use against the class reference, from their style (phase E's `styleWork`, a
  * third of the time in each phase): the team's first guess, refined by the wear it sees.
@@ -546,6 +600,14 @@ export class Race {
   readonly pitStops: PitStop[] = [];
   /** Each car's plan from time t (phase G, for viewers): the stints from then, the reason for a change. */
   readonly stratLog: { t: number; car: number; stints: { compound: Compound; laps: number; push: Push }[]; why: string }[] = [];
+  /** Rain (phase H): the water on the road (null in a dry race), its log for viewers and the rain. */
+  readonly water: Water | null = null;
+  private readonly rain: Rain | null = null;
+  /** Rain (0–1), and the mean water on the racing line and over the road (mm), every WX_LOG s. */
+  readonly rainLog: { t: number; rain: number; line: number; road: number }[] = [];
+  /** Water snapshots for viewers (Water.snapshot every WATER_LOG_NODES nodes), every WX_LOG s. */
+  readonly waterLog: { t: number; grid: Uint8Array }[] = [];
+  private wx: WetState | null = null;
   /** Team of each car (index into the boxes: 0 nearest the exit) and the box spacing (m). */
   private readonly teamOf: number[] = [];
   private readonly boxGap: number = PIT.boxGap;
@@ -598,6 +660,14 @@ export class Race {
         this.decisionS = (((g.sIn - PIT.approach - 300) % track.length) + track.length) % track.length;
       }
     }
+    if (opts.weather && !quali) {
+      const geo = geometricLine(track), base = surfaceFor(track);
+      this.rain = new Rain(opts.weather.rain);
+      this.water = new Water(track, geo, opts.weather.water ?? settled(this.rain.now(0)));
+      this.wx = { base, kinds: roadKinds(track, base, geo), level: 0, surfaces: null, lanes: new Map(), nextStep: 0, nextRefresh: 0, nextLog: 0, history: [], rainSaid: -1, drySaid: true, // said until the road has been wet
+        aquaT: new Map(), puddles: entrants.map(() => new Set<number>()), under: new Float64Array(entrants.length) };
+      this.wx.level = this.lineLevel(this.water.lineMean(), 0);
+    }
     this.cars = entrants.map((e, idx) => {
       const lanes0 = e.lanes ?? this.lanes;
       const cal = to ? calibrationFor(lanes0, e.car, this.physics) : null;
@@ -625,9 +695,16 @@ export class Race {
         // Its own stream (phase E2): a puncture draw never moves the car's other random choices.
         punctureRng: makeRng(((opts.seed >>> 0) * 31 + 0x5bd1e995 + idx * 7919) >>> 0),
         pit: null, inPit: false, strat, push: 0, exitHold: -Infinity,
+        wetFeel: this.water ? this.water.underCar(s, d) : 0,
       };
     });
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
+    if (this.wx) {
+      this.refreshWet();
+      // A wet rolling start forms up at what the wet lanes allow where each car is (its speed was
+      // set from the dry plan: the cars in the last corner slid off at the start, MX-5 Laguna T11).
+      if (rolling) for (const c of this.cars) c.st.v = Math.min(c.st.v, c.plans.speed(c.st.s, c.st.delta));
+    }
     for (const c of this.cars) if (c.tyre) this.planLog.push({ t: 0, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
     for (const c of this.cars) {
       if (!c.strat) continue;
@@ -669,15 +746,15 @@ export class Race {
    * grip and the car at `mass` (phase E). Fresh-car plans are shared across races on the lanes;
    * tyre and fuel plans aren't (one per car and level would fill the memory in a batch).
    */
-  private plansFor(e: Entrant, damage: number, tyre = 1, mass = 1, push = 0): { model: CarModel; plans: LanePlans } {
+  private plansFor(e: Entrant, damage: number, tyre = 1, mass = 1, push = 0, lanes?: LaneSet): { model: CarModel; plans: LanePlans } {
     let spec = damage > 0 ? { ...e.car, grip: e.car.grip * (1 - damage) } : e.car;
     if (tyre !== 1) spec = { ...spec, grip: spec.grip * tyre, downforce: (spec.downforce ?? 0) * tyre };
-    return lanePlansFor(e.lanes ?? this.lanes, spec, this.paceFor(e, push), this.physics, e.driver.style, mass, PUSH.brake[pushIndex(push)]);
+    return lanePlansFor(lanes ?? e.lanes ?? this.lanes, spec, this.paceFor(e, push), this.physics, e.driver.style, mass, PUSH.brake[pushIndex(push)]);
   }
 
   /** New plans for a car's damage, tyres, fuel and push level (they replace the current ones). */
   private replan(c: RaceCar): void {
-    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass, c.push);
+    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass, c.push, c.lanes);
     c.model = model;
     c.plans = plans;
     const v = this.views[c.idx];
@@ -698,9 +775,11 @@ export class Race {
     const aero = c.model.aero * st.v * st.v;
     const aeroLost = (1 - (ctl.effects?.aero ?? 1)) * (aero / (c.model.mu + aero));
     const cornering = st.mu > 0 && Math.abs(st.aLat) > 0.5 * st.mu;
-    const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) * PUSH.work[pushIndex(c.push)] : 0;
+    // On a wet road (phase H) the tyres work at the grip there: less force, less heat (the dry
+    // calibration is for a full-grip road).
+    const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) * PUSH.work[pushIndex(c.push)] * (this.wx ? st.surface : 1) : 0;
     const engine = run ? engineWork(st.aLong + c.model.cd * (ctl.effects?.drag ?? 1) * st.v * st.v, st.v) : 0;
-    stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt);
+    stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt, this.wx ? this.wx.under[c.idx] : 0);
     if (!run) return;
     // A worn tyre, hot most of all, can fail (phase E2). No draw below PUNCTURE.from.
     const risk = punctureRisk(t);
@@ -754,7 +833,7 @@ export class Race {
     const worn = lanePlansFor(lanes, { ...spec, grip: spec.grip * gw, downforce: (spec.downforce ?? 0) * gw }, pace, this.physics, NEUTRAL_STYLE).plans;
     const sens = gripSensitivity(full, worn, gw);
     const wear = {} as Record<Compound, number>;
-    for (const c of COMPOUND_NAMES) wear[c] = cal.lap / (TYRE.life * COMPOUNDS[c].life);
+    for (const c of ALL_COMPOUNDS) wear[c] = cal.lap / (TYRE.life * COMPOUNDS[c].life);
     const g = this.pitGeom, L = this.track.length;
     const cap = g ? laneCaps(g, full.model, pitLimit(spec.preset)) : new Float64Array(0);
     b = {
@@ -779,12 +858,12 @@ export class Race {
     const mul = this.tyreOpts!.wear * factor;
     const model: StrategyModel = {
       lap: base.lap, sens: base.sens, outLap: base.outLap,
-      wear: { soft: base.wear.soft * mul, medium: base.wear.medium * mul, hard: base.wear.hard * mul },
+      wear: { soft: base.wear.soft * mul, medium: base.wear.medium * mul, hard: base.wear.hard * mul, inter: base.wear.inter * mul, wet: base.wear.wet * mul },
       pitLoss: g ? lane + stop.mean - base.track : Infinity,
     };
     // Its own stream: strategy draws never move the car's racing choices.
     const rng = makeRng(((this.opts.seed >>> 0) * 131 + 0x2545f491 + idx * 104729) >>> 0);
-    const plan = pickPlan(allPlans(model, this.laps, { twoCompounds: this.twoCompounds, noStops: !g }), rng.next())
+    const plan = pickPlan(allPlans(model, this.laps, { twoCompounds: this.twoCompounds, noStops: !g, ...this.weatherPlan(model, this.laps, 0, null) }), rng.next())
       ?? { stints: [{ compound: 'hard' as Compound, laps: this.laps, push: 0 as Push }], time: 0 };
     return {
       model, plan, used: [plan.stints[0].compound], team: slot, box, cap: base.cap,
@@ -792,6 +871,10 @@ export class Race {
       boxing: '', entryDist: NaN, nextDecision: NaN, stintLap: 0, lastWear: 0, lastLap: -1, rate: -1, factor,
       bias: rng.normal() * 0.25 * (1 - e.driver.consistency),
       fight: { rival: -1, fight: false, until: 0 }, pushHold: 0, hot: false, stops: 0, rng,
+      // How the team reads the weather (phase H): it acts on the water it saw `lag` s ago (a
+      // cautious team waits to see; a risk-taker reads the trend ahead), and its rain forecast is
+      // off by `rainErr` (a share) and `rainShift` s.
+      wx: this.water ? { lag: (1.3 - 2 * riskTaking(e.driver)) * base.lap, rainErr: 0.2 * rng.normal(), rainShift: 90 * rng.normal() } : { lag: 0, rainErr: 0, rainShift: 0 },
     };
   }
 
@@ -850,7 +933,7 @@ export class Race {
       c.following = dec.following;
       return dec.ctl;
     }
-    const ctx: CraftContext = { t: this.t, dt: this.dt, lanes: c.lanes, corners: this.corners, nextCorner: this.nextCorner, physics: this.physics, neutral: this.sc !== null, push: this.opts.session === 'qualifying' };
+    const ctx: CraftContext = { t: this.t, dt: this.dt, lanes: c.lanes, corners: this.corners, nextCorner: this.nextCorner, physics: this.physics, neutral: this.sc !== null, push: this.opts.session === 'qualifying', ...(this.wx ? { water: this.wx.under } : {}) };
     const dec = raceCraft(this.views[i], near, this.views, ctx);
     c.following = dec.following;
     c.wake = dec.ctl.effects && (dec.ctl.effects.drag < 1 || dec.ctl.effects.grip < 1) ? 1 : -1;
@@ -1032,6 +1115,7 @@ export class Race {
     const dt = this.dt;
     useCarSize(this.size);
     this.scripted();
+    if (this.wx) this.weatherStep();
     if (this.views.length !== this.cars.length) {
       this.views = this.cars.map((x) => ({ idx: x.idx, st: x.st, d: x.d, model: x.model, plans: x.plans, driver: x.entrant.driver, craft: x.craft, rng: x.rng }));
     }
@@ -1074,6 +1158,7 @@ export class Race {
       if (c.launch < 1 && this.t < c.startDelay + LAUNCH.time) {
         ctl.vTarget = Math.min(ctl.vTarget, c.st.v + c.launch * Math.max(0, c.model.maxDrive(c.st.v, 0)) * dt);
       }
+      if (this.wx) this.liftForPuddle(c, ctl);
       this.pitLine(c, ctl);
       return ctl;
     });
@@ -1097,7 +1182,12 @@ export class Race {
     this.cars.forEach((c, i) => {
       if (c.status === 'out') return;
       if (c.inPit) { this.pitStep(c); return; }
-      const r = this.tyreRatio(c);
+      let r = this.tyreRatio(c);
+      // Aquaplaning (phase H): deep water at speed takes the grip away, whatever the plan expected.
+      if (this.wx && c.tyre) {
+        const a = aquaplane(familyOf(c.tyre.compound), this.wx.under[i], c.st.v);
+        if (a < 1) { r *= a; this.aquaplaned(c, a); }
+      }
       if (r !== 1) { const f = ctls[i].effects ?? NO_EFFECTS; ctls[i].effects = { ...f, grip: f.grip * r }; }
       stepCar(c.st, ctls[i], c.model, c.lanes, dt, edgeWall);
     });
@@ -1106,6 +1196,14 @@ export class Race {
     this.t += dt;
     this.tick++;
     for (const c of this.cars) c.d = c.lanes.dOf(c.st.s, c.st.delta);
+    if (this.water) {
+      // Tyres push the water off the cells they cross (a drying line forms where the field drives).
+      const w = this.water, half = this.track.width / 2;
+      for (const c of this.cars) {
+        if (c.inPit || c.status === 'out' || Math.abs(c.d) > half) { w.forget(c.idx); continue; }
+        w.clear(c.idx, c.st.s, c.d, c.st.v);
+      }
+    }
     if (this.pitGeom) for (const c of this.cars) if (c.strat?.boxing && !c.inPit && !c.finished && c.st.dist >= c.strat.entryDist) this.enterPit(c);
 
     for (const hit of resolveCollisions(this.cars, this.lanes, edgeWall)) {
@@ -1238,7 +1336,7 @@ export class Race {
   private limpBeats(c: RaceCar): number {
     const L = this.track.length;
     const rem = (this.laps * L - c.st.dist) / L;
-    const limp = this.plansFor(c.entrant, c.damageLevel, planGrip(tyreGrip(c.tyre!)), c.planMass).plans.lapTime;
+    const limp = this.plansFor(c.entrant, c.damageLevel, planGrip(tyreGrip(c.tyre!)), c.planMass, 0, c.lanes).plans.lapTime;
     const mine = rem * limp;
     // Named: the one it beats by least (the place at stake).
     let best = -1, margin = Infinity;
@@ -1251,6 +1349,203 @@ export class Race {
       if (m > 0 && m < margin) { margin = m; best = j; }
     }
     return best;
+  }
+
+  // ---- Rain (phase H) ----
+
+  /** The water the field feels (mm): the median of the running cars' `wetFeel` (the geometric line's at the start). */
+  private fieldFeel(): number {
+    if (!this.cars) return this.water!.lineMean();
+    const xs = this.cars.filter((c) => !c.dnf && c.status !== 'out' && !c.inPit).map((c) => c.wetFeel).sort((a, b) => a - b);
+    return xs.length ? xs[xs.length >> 1] : this.water!.lineMean();
+  }
+
+  /** The line level (LEVELS) for h mm on the line, from level `from` (hysteresis). */
+  private lineLevel(h: number, from: number): number {
+    let lv = from;
+    while (lv < LEVELS.up.length - 1 && h > LEVELS.up[lv + 1]) lv++;
+    while (lv > 0 && h < LEVELS.down[lv]) lv--;
+    return lv;
+  }
+
+  /** Rain, drainage, the water under each car, the logs, and every WX_REFRESH s new wet surfaces. */
+  private weatherStep(): void {
+    const wx = this.wx!, w = this.water!, rain = this.rain!;
+    rain.startLap(this.leaderLap, this.t);
+    const r = rain.now(this.t);
+    if (this.t >= wx.nextStep) {
+      w.step(r, WATER.step);
+      wx.nextStep = this.t + WATER.step;
+    }
+    for (const c of this.cars) {
+      const u = c.inPit ? 0 : w.underCar(c.st.s, c.d);
+      wx.under[c.idx] = u;
+      if (!c.inPit && c.status === 'run' && Math.abs(c.d) <= this.track.width / 2) c.wetFeel += ((u - c.wetFeel) * this.dt) / WET_FEEL;
+    }
+    // Say what the rain does, in steps (none, light, steady, heavy).
+    const said = r < 0.05 ? 0 : r < 0.35 ? 1 : r < 0.7 ? 2 : 3;
+    if (said !== wx.rainSaid) {
+      if (wx.rainSaid >= 0 || said > 0) this.emit('weather', [], ['Rain stops', 'Light rain', 'Steady rain', 'Heavy rain'][said] + (said > wx.rainSaid && wx.rainSaid >= 0 ? ': getting heavier' : ''));
+      wx.rainSaid = said;
+    }
+    if (this.t >= wx.nextLog) {
+      const line = this.fieldFeel();
+      this.rainLog.push({ t: this.t, rain: r, line, road: w.mean() });
+      this.waterLog.push({ t: this.t, grid: w.snapshot(WATER_LOG_NODES) });
+      wx.history.push({ t: this.t, h: line });
+      if (wx.history.length > 40) wx.history.shift();
+      wx.nextLog = this.t + WX_LOG;
+    }
+    if (this.t >= wx.nextRefresh) {
+      this.refreshWet();
+      wx.nextRefresh = this.t + WX_REFRESH;
+    }
+  }
+
+  /** New wet surfaces from the water now, the line level, and every car's lanes and plans for them. */
+  private refreshWet(): void {
+    const wx = this.wx!, w = this.water!;
+    const line = this.fieldFeel();
+    let lv = this.lineLevel(line, wx.level);
+    // Down a level only once the line the field would move to is that dry too (it had no tyres on
+    // it, so it dries later than the one they drove: without this, the field flipped between the two).
+    while (lv < wx.level) {
+      const lead = this.cars[this.order()[0]] ?? this.cars[0];
+      const base = lead.entrant.lanes ?? this.lanes;
+      const lower = lv === 0 ? base : this.wetLine(base, lead.entrant.car, lv);
+      if (w.lineMean(lower.line.d) < LEVELS.down[lv + 1]) break;
+      lv++;
+    }
+    if (lv !== wx.level) this.emit('weather', [], LEVEL_WORDS[lv] + (lv < wx.level ? ' (drying)' : ''));
+    wx.level = lv;
+    const dry = w.maxDepth() < 0.005;
+    if (dry && !wx.drySaid) { this.emit('weather', [], 'Track dry'); wx.drySaid = true; }
+    if (!dry) wx.drySaid = false;
+    wx.surfaces = dry ? null : Object.fromEntries(FAMILIES.map((f) => [f, wetSurface(wx.base, wx.kinds, w, f)])) as Record<TyreFamily, Surface>;
+    wx.lanes = new Map();
+    for (const c of this.cars) if (c.status !== 'out') this.wetLanes(c);
+  }
+
+  /** A car's lanes for the line level and its tyre family on the wet surface now (re-plans on a change). */
+  private wetLanes(c: RaceCar): void {
+    const wx = this.wx!;
+    const base = c.entrant.lanes ?? this.lanes;
+    const lineLanes = wx.level === 0 ? base : this.wetLine(base, c.entrant.car, wx.level);
+    const fam = familyOf(c.tyre?.compound);
+    let lanes = lineLanes;
+    if (wx.surfaces) {
+      let byFam = wx.lanes.get(lineLanes);
+      if (!byFam) wx.lanes.set(lineLanes, (byFam = new Map()));
+      lanes = byFam.get(fam) ?? new LaneSet(this.track, undefined, { base: lineLanes, surface: wx.surfaces[fam] });
+      byFam.set(fam, lanes);
+    }
+    if (lanes === c.lanes) return;
+    // A new line: the same place across the road, as an offset from it.
+    if (lanes.line !== c.lanes.line) c.st.delta = c.d - lanes.lineD(c.st.s);
+    c.lanes = lanes;
+    this.replan(c);
+  }
+
+  /** The fast line for a class on a wet road at line level lv (a uniform reference road, so it can be stored). */
+  private wetLine(base: LaneSet, spec: CarSpec, lv: number): LaneSet {
+    let byKey = wetLines.get(base);
+    if (!byKey) wetLines.set(base, (byKey = new Map()));
+    const { id: _id, ...shape } = spec;
+    const key = JSON.stringify([shape, lv, this.physics.gripLevel, this.physics.drag]);
+    let ls = byKey.get(key);
+    if (!ls) {
+      const wx = this.wx!, track = this.track;
+      const f = LEVELS.family[lv], h = LEVELS.ref[lv];
+      const model = new CarModel(spec, { gripLevel: this.physics.gripLevel, drag: this.physics.drag });
+      const inputs = [shape, this.physics.gripLevel, this.physics.drag, h, f, ROAD, WET_GRIP[f]];
+      const d = storedOffsets('wet', track, inputs, () => fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: referenceSurface(wx.base, wx.kinds, h, f) }).d);
+      byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, d))));
+    }
+    return ls;
+  }
+
+  /** Aquaplaning: an event when it bites (grip under 80%), once per car per 5 s. */
+  /**
+   * A puddle the driver has aquaplaned in before: while the water there is still deep enough to
+   * float the tyres, they lift to AQUA.speed for it, from AQUA_LOOK s before it. The first time
+   * through is the surprise (every car aquaplaned at Silverstone T14 on every lap).
+   */
+  private liftForPuddle(c: RaceCar, ctl: Controls): void {
+    const known = this.wx!.puddles[c.idx];
+    if (!known.size || !c.tyre || c.st.v <= AQUA.speed) return;
+    const depth = AQUA.depth[familyOf(c.tyre.compound)], L = this.track.length;
+    const b0 = Math.floor(c.st.s / AQUA_BIN), b1 = Math.floor((c.st.s + c.st.v * AQUA_LOOK) / AQUA_BIN), nb = Math.ceil(L / AQUA_BIN);
+    for (let b = b0; b <= b1; b++) {
+      if (!known.has(b % nb)) continue;
+      const ahead = Math.max(0, b * AQUA_BIN - c.st.s);
+      // The water where the car will be in this bin (its middle, or here if already in it).
+      if (this.water!.underCar((c.st.s + Math.max(ahead, b === b0 ? 0 : AQUA_BIN / 2)) % L, c.d) <= depth) continue;
+      // The speed that brakes down to AQUA.speed by the bin (a gentle 6 m/s²).
+      ctl.vTarget = Math.min(ctl.vTarget, Math.sqrt(AQUA.speed * AQUA.speed + 2 * 6 * ahead));
+      break;
+    }
+  }
+
+  private aquaplaned(c: RaceCar, a: number): void {
+    const wx = this.wx!;
+    if (a < AQUA_LEARN) wx.puddles[c.idx].add(Math.floor(c.st.s / AQUA_BIN));
+    if (a > 0.8 || (wx.aquaT.get(c.idx) ?? -Infinity) > this.t - 5) return;
+    wx.aquaT.set(c.idx, this.t);
+    this.emit('aquaplane', [c.idx], `${this.name(c.idx)} aquaplanes at ${this.cornerName(c.st.s)}`);
+  }
+
+  /** Why a crossover stop, in a few words: the tyres it's for and what the track is doing. */
+  /**
+   * A change of tyre family waits for the conditions, whatever the forecast says: rain tyres once
+   * it is raining or the car feels a damp road, slicks once the rain has all but stopped (teams
+   * went onto wets on a dry track two laps before the rain, Yas long rain s1, to save a stop).
+   */
+  private changeNow(c: RaceCar, cur: Compound, to: Compound): boolean {
+    if (!this.water || familyOf(to) === familyOf(cur)) return true;
+    const r = this.rain!.now(this.t);
+    return isRainTyre(to) ? r > CHANGE_RAIN || c.wetFeel > LEVELS.up[1] : r <= SLICK_RAIN;
+  }
+
+  private crossoverWords(from: Compound, to: Compound): string {
+    const r = this.rain ? this.rain.now(this.t) : 0;
+    if (!isRainTyre(to)) return 'slicks: the line is drying';
+    if (to === 'wet') return `wets: ${r > 0.6 ? 'heavy rain' : this.fieldFeel() > LEVELS.up[3] ? 'standing water' : 'the rain is getting heavier'}`;
+    return from === 'wet' ? 'inters: the rain is easing' : `inters: ${r > 0.05 ? 'rain' : 'a damp track'}`;
+  }
+
+  /**
+   * The team's weather for its planner: every compound, push 0 only (the driver still pushes and
+   * saves by feel), and the cost of the forecast water on the line, lap by lap. The team's view
+   * lags (or for a risk-taker, leads) the water it can see, unless a car on another tyre has just
+   * shown it the answer with a quicker lap.
+   */
+  private weatherPlan(m: StrategyModel, laps: number, t: number, c: RaceCar | null): Partial<PlanOptions> {
+    if (!this.water || !this.rain || laps <= 0) return {};
+    const wx = this.wx!, now = c ? c.wetFeel : this.fieldFeel();
+    let h0 = now;
+    const tw = c?.strat?.wx;
+    if (tw && wx.history.length >= 2) {
+      const a = wx.history[Math.max(0, wx.history.length - 4)], b = wx.history[wx.history.length - 1];
+      const slope = b.t > a.t ? (b.h - a.h) / (b.t - a.t) : 0;
+      h0 = Math.max(0, now - slope * tw.lag);
+      if (this.shownTheWay(c!)) h0 = now;
+    }
+    const pts = this.rain.forecast(m.lap).map((p) => ({ t: p.t + (tw?.rainShift ?? 0), rain: Math.max(0, Math.min(1, p.rain * (1 + (tw?.rainErr ?? 0)))) }));
+    const hs = lineForecast(h0, t, pts, m.lap, laps, this.clearLine(m.lap));
+    return { compounds: ALL_COMPOUNDS, pushes: [0], weather: weatherCost(m.lap, m.sens, hs, ALL_COMPOUNDS, this.tyreOpts?.trackTemp ?? TYRE.refTrack) };
+  }
+
+  /** The field's tyres clearing the racing line (1/s): each car crossing a line cell clears WATER.clear of it, about half the time. */
+  private clearLine(lap: number): number {
+    const running = this.cars ? this.cars.filter((c) => !c.dnf && c.status !== 'out').length : this.opts.entrants.length;
+    return (WATER.clear * 0.5 * running) / Math.max(30, lap);
+  }
+
+  /** A car on another tyre family did its last lap quicker than this car's by a clear margin. */
+  private shownTheWay(c: RaceCar): boolean {
+    const mine = c.lapTimes[c.lapTimes.length - 1], fam = familyOf(c.tyre?.compound);
+    if (!(mine > 0)) return false;
+    return this.cars.some((o) => o !== c && !o.dnf && !o.inPit && familyOf(o.tyre?.compound) !== fam && (o.lapTimes[o.lapTimes.length - 1] ?? Infinity) < mine - 1.5 && o.crossings >= c.crossings - 1);
   }
 
   // ---- Pit stops and strategy (phase G) ----
@@ -1318,9 +1613,10 @@ export class Race {
     const lapsToGo = this.laps - Math.max(0, c.crossings);
     if (!this.pitGeom || lapsToGo <= STRAT.flagLaps || s.boxing) return;
     if (t.punctured) { this.callStop(c, 'puncture', null); return; }
-    const opts = { twoCompounds: this.twoCompounds, used: s.used, current: { compound: cur, wear: t.wear } };
+    const opts: PlanOptions = { twoCompounds: this.twoCompounds, used: s.used, current: { compound: cur, wear: t.wear }, ...this.weatherPlan(s.model, lapsToGo, this.t, c) };
     const seq = s.plan.stints.slice(1).map((x) => x.compound);
-    let list = allPlans(s.model, lapsToGo, { ...opts, sequence: seq });
+    // With weather, the conditions move the plan: no holding to the chosen compounds.
+    let list = this.water ? allPlans(s.model, lapsToGo, opts) : allPlans(s.model, lapsToGo, { ...opts, sequence: seq });
     if (!list.length) list = allPlans(s.model, lapsToGo, opts);
     if (!list.length) { this.callStop(c, 'worn', null); return; }
     const best = list[0];
@@ -1332,8 +1628,15 @@ export class Race {
       const stay = all.find((p) => p.stints.length === 1 || p.stints[0].laps > 1);
       if (cheap && (!stay || cheap.time < stay.time)) { this.callStop(c, 'safety car', cheap); return; }
     }
-    if (best.stints.length > 1 && best.stints[0].laps === 1) { this.callStop(c, 'planned', best); return; }
-    if (stopNow && best.stints.length > 1 && lapsToGo > 3) {
+    if (best.stints.length > 1 && best.stints[0].laps === 1 && this.changeNow(c, cur, best.stints[1].compound)) {
+      const to = best.stints[1].compound;
+      const why = this.water && familyOf(to) !== familyOf(cur) ? this.crossoverWords(cur, to) : 'planned';
+      this.callStop(c, why, best);
+      return;
+    }
+    // Undercuts and covers are slick-on-slick calls: not when a stop now changes tyre family, or the line is wet.
+    const wetCall = !!this.water && (c.wetFeel > 0.02 || isRainTyre(cur) || (stopNow !== null && isRainTyre(stopNow.stints[1]?.compound)));
+    if (stopNow && best.stints.length > 1 && lapsToGo > 3 && !wetCall) {
       const ord = this.order(), pos = ord.indexOf(c.idx);
       // Undercut the car ahead: stop now, a lap before it can.
       if (best.stints[0].laps <= STRAT.undercutWindow && pos > 0) {
@@ -1536,7 +1839,7 @@ export class Race {
     const left = Math.max(1, Math.round(this.laps - (P.dist0 + g.between) / L));
     let rest: Plan | null = null;
     if (s.plan.stints.length > 1 && s.plan.stints[0].laps === 1 && !t.punctured) rest = { stints: s.plan.stints.slice(1), time: s.plan.time };
-    else rest = allPlans(s.model, left, { twoCompounds: this.twoCompounds, used: s.used })[0] ?? null;
+    else rest = allPlans(s.model, left, { twoCompounds: this.twoCompounds, used: s.used, ...this.weatherPlan(s.model, left, this.t, c) })[0] ?? null;
     const next: Compound = rest?.stints[0].compound ?? 'hard';
     stop.from = t.compound ?? 'hard';
     stop.to = next;
@@ -1556,6 +1859,7 @@ export class Race {
     c.push = 0;
     c.planTyre = planGrip(tyreGrip(t));
     this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
+    if (this.wx) this.wetLanes(c);
     this.replan(c);
     this.stratLog.push({ t: this.t, car: c.idx, stints: s.plan.stints.map((x) => ({ ...x })), why: 'stop' });
   }

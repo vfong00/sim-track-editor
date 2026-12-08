@@ -169,9 +169,9 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
   Lane and Northern Lights Road from OpenStreetMap, routed node to node; two maps (the race
   version, Northern Lights merged, with an invented pit lane; the road limits, 3.6 m, hotlap
   only). The examples list cleaned up (the user's picks).
-- **G. Pit stops, strategy and tyre management.** L. **Done 2026-12-06.** What landed is in the
-  handoff → "Phase G". Left open: two lap-1 racecraft checks failing with mixed cold compounds
-  (the user's call), GT3 undercuts that never work, short races nearly always planned at push +1.
+- **G. Pit stops, strategy and tyre management.** L. **Done 2026-12-06.** What landed is in its
+  commit's handoff (9ef7321). Left open: two lap-1 racecraft checks failing with mixed cold compounds
+  (fixed in H), GT3 undercuts that never work, short races nearly always planned at push +1.
   The user's rulings on the opening (2026-12-06): strategy shows in every long scenario, and short
   races still have it as push, save and lift; drivers stay out of the puncture zone unless the
   risk is worth it (a lap or two to go); fighting depends on the tyre budget, not only laps left
@@ -191,7 +191,17 @@ racecraft rules the phases are checked against are under "Racecraft rules" in th
     very worn at the flag, one with grip to spare pushes above race pace (and risks more); in a
     fight, a mix of fighting and saving, more likely to fight later and for a higher place;
     less consistent drivers misjudge it more. Roster styles stand as they are.
-- **H. Rain.** M–L
+- **H. Rain.** M–L. **Done 2026-12-06.** What landed is in the handoff → "Phase H". The user's
+  rulings on the opening (2026-12-06): heavy rain soaks the track in about 5 minutes; once it
+  stops a line dries in 10–15 minutes of racing (about 8 F1 laps) and off the line stays damp
+  longer; teams stop about a lap after the real crossover on average, risk-takers gamble early and
+  an early gamble can pay off; heavy rain at the start (0.7 or more) means a rolling start behind
+  the safety car for 2 laps, otherwise a standing start; following within a second in heavy rain
+  costs about 0.5 s a lap and doubles mistakes; rain is capped at "heavy, still raceable" until
+  I's red flags. Also fixed (the user's call): G's lap-1 racecraft checks, as a racecraft fix (a
+  car carried across the road by a sweeping line now holds its place beside a car alongside).
+  Left open: the runs are 2–3× slower in the wet; no rain-only line solved per corner (the wet
+  lines are the fast line on a wet surface); see the handoff's watch list.
   - Not a flat slowdown. Uniform lower grip barely moves the best line. Rain lines come from
     grip that varies across the road: the rubbered racing line, paint and kerbs get slippery,
     so drivers go off line; standing water in places; a dry line that forms on the racing

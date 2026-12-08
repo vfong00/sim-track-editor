@@ -1,7 +1,7 @@
 import { type CarModel } from '../physics/model';
 import type { LanePlans } from './lanes';
 import { capAt, type PitGeometry } from './pit';
-import { COMPOUND_NAMES, COMPOUNDS, type Compound, TYRE, type TyreCalibration, tempGrip, wearGrip } from './tyres';
+import { ALL_COMPOUNDS, COMPOUND_NAMES, COMPOUNDS, type Compound, TYRE, type TyreCalibration, tempGrip, wearGrip } from './tyres';
 
 /**
  * Strategy and tyre management (phase G), split the user's way (2026-11-29): about 60% the driver,
@@ -118,6 +118,13 @@ export interface PlanOptions {
   sequence?: Compound[];
   /** No stops (no pit lane). */
   noStops?: boolean;
+  /** Compounds to plan with (default the slicks; a race with weather plans with all five). */
+  compounds?: Compound[];
+  /**
+   * The weather's cost (phase H): per compound, the cumulative seconds the forecast adds over the
+   * first k laps from now (index k, length laps + 1), on top of the dry lap model.
+   */
+  weather?: Partial<Record<Compound, Float64Array>>;
 }
 
 /**
@@ -129,10 +136,14 @@ export function plans(m: StrategyModel, laps: number, o: PlanOptions = {}): Plan
   const maxStops = o.noStops ? 0 : Math.min(o.maxStops ?? STRAT.maxStops, Math.max(0, laps - 1));
   const used = new Set(o.used ?? []);
   const cur = o.current;
+  const names = o.compounds ?? COMPOUND_NAMES;
+  const wx = o.weather;
+  // Seconds the weather adds to laps a..b on compound c (none without a forecast).
+  const wxCost = (c: Compound, a: number, b: number) => { const w = wx?.[c]; return w ? w[b] - w[a] : 0; };
   // Cumulative times per (compound, push), fresh, and for the current set.
   const fresh = new Map<string, Float64Array>();
   const freshMax = new Map<string, number>();
-  for (const c of COMPOUND_NAMES) for (const p of pushes) {
+  for (const c of names) for (const p of pushes) {
     fresh.set(c + p, stintTimes(m, c, 0, p, laps));
     freshMax.set(c + p, maxLaps(m, c, 0, p));
   }
@@ -143,12 +154,13 @@ export function plans(m: StrategyModel, laps: number, o: PlanOptions = {}): Plan
     const seqs: Compound[][] = [[]];
     for (let k = 0; k < n; k++) {
       const next: Compound[][] = [];
-      for (const s of seqs) for (const c of (k === 0 && cur ? [cur.compound] : COMPOUND_NAMES)) next.push([...s, c]);
+      for (const s of seqs) for (const c of (k === 0 && cur ? [cur.compound] : names)) next.push([...s, c]);
       seqs.splice(0, seqs.length, ...next);
     }
     for (const seq of seqs) {
       if (o.sequence && seq.slice(1).join() !== o.sequence.join()) continue;
-      if (o.twoCompounds && new Set([...used, ...seq]).size < 2) continue;
+      // Two compounds (F1's rule), waived once a rain tyre is run (as in F1).
+      if (o.twoCompounds && new Set([...used, ...seq]).size < 2 && ![...used, ...seq].some((c) => c === 'inter' || c === 'wet')) continue;
       // Push patterns.
       let pats: Push[][] = [[]];
       for (let k = 0; k < n; k++) pats = pats.flatMap((pt) => pushes.map((p) => [...pt, p]));
@@ -160,15 +172,16 @@ export function plans(m: StrategyModel, laps: number, o: PlanOptions = {}): Plan
         let best = Infinity, split: number[] = [];
         // Brute force over the stint lengths (n ≤ 3, laps ≤ ~60).
         const rec = (k: number, left: number, acc: number, ls: number[]) => {
+          const at = laps - left;
           if (k === n - 1) {
             if (left < 1 || left > caps[k]) return;
-            const t = acc + tabs[k][left];
+            const t = acc + tabs[k][left] + wxCost(seq[k], at, laps);
             if (t < best) { best = t; split = [...ls, left]; }
             return;
           }
           for (let l = 1; l <= Math.min(caps[k], left - (n - 1 - k)); l++) {
             const loss = k === 0 && l === 1 && o.pitLossNow !== undefined ? o.pitLossNow : m.pitLoss;
-            rec(k + 1, left - l, acc + tabs[k][l] + loss, [...ls, l]);
+            rec(k + 1, left - l, acc + tabs[k][l] + wxCost(seq[k], at, at + l) + loss, [...ls, l]);
           }
         };
         rec(0, laps, extra, []);
@@ -208,7 +221,7 @@ export const gripSensitivity = (full: LanePlans, worn: LanePlans, g: number) => 
 export function outLapLoss(cal: TyreCalibration, sens: number, start: number, trackTemp: number): Record<Compound, number> {
   const out = {} as Record<Compound, number>;
   const heat = cal.cool * (TYRE.mid - TYRE.refTrack);
-  for (const c of COMPOUND_NAMES) {
+  for (const c of ALL_COMPOUNDS) {
     let temp = start, load = 0, lost = 0;
     const work = 1; // the work low-pass in units of the reference work
     for (let t = 0; t < cal.lap; t += 0.5) {

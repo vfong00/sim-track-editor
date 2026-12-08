@@ -9,9 +9,9 @@ import { COMPOUNDS, lapAt, pickPlan, plans, PUSH, STRAT, type StrategyModel } fr
 const m: StrategyModel = {
   lap: 80,
   sens: 2.5,
-  wear: { soft: 0.0225 / COMPOUNDS.soft.life, medium: 0.0225 / COMPOUNDS.medium.life, hard: 0.0225 },
+  wear: { soft: 0.0225 / COMPOUNDS.soft.life, medium: 0.0225 / COMPOUNDS.medium.life, hard: 0.0225, inter: 0.0225 / COMPOUNDS.inter.life, wet: 0.0225 / COMPOUNDS.wet.life },
   pitLoss: 21,
-  outLap: { soft: 0.5, medium: 0.8, hard: 1.2 },
+  outLap: { soft: 0.5, medium: 0.8, hard: 1.2, inter: 0.8, wet: 0.8 },
 };
 const wearOf = (s: { compound: keyof typeof m.wear; laps: number; push: number }) => s.laps * m.wear[s.compound] * PUSH.wear[s.push + 2];
 

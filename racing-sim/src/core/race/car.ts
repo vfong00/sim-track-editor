@@ -45,6 +45,12 @@ export interface Controls {
   effects?: Effects;
   /** Max lateral speed the driver uses to change lanes (m/s). */
   lateralSpeed?: number;
+  /**
+   * Feed-forward rate of the offset (m/s), on top of the steering toward deltaTarget and past the
+   * lateral limit: holding a place across the road while the racing line sweeps across it (the
+   * offset from the line has to change as fast as the line moves; phase H).
+   */
+  deltaRate?: number;
   /** No driver input: the car is spinning or crashing, its tires sliding (Phase 5). */
   free?: boolean;
   /** A run-wide mistake: the driver doesn't hold the road edge (Phase 5). */
@@ -141,7 +147,7 @@ export function stepCar(st: CarState, ctl: Controls, model: CarModel, lanes: Lan
     // Sideways: steer toward the target offset with some of the grip left over from cornering.
     const spare = Math.sqrt(Math.max(0, mu * mu - aCorner * aCorner));
     const vdMax = Math.min(ctl.lateralSpeed ?? 3, 0.5 + 0.08 * v0);
-    const vdWant = clamp((ctl.deltaTarget - st.delta) * 1.5, -vdMax, vdMax);
+    const vdWant = clamp((ctl.deltaTarget - st.delta) * 1.5, -vdMax, vdMax) + (ctl.deltaRate ?? 0);
     const adMax = 0.4 * spare;
     aSide = clamp((vdWant - st.vDelta) / dt, -adMax, adMax);
 

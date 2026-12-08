@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "name": "F1 constructors at Silverstone, wet then drying",
+  "description": "The Silverstone constructors race in the rain (phase H): steady rain from the start soaks the track, eases on lap 4 and stops on lap 5, and a dry line forms where the cars run. Everyone starts on wets; each team calls its own stop for slicks as the line dries, the bold ones a lap early. Spray behind every car until it dries. Teams and cars as in the dry race; fourteen laps.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "silverstone"
+  },
+  "race": {
+    "laps": 14,
+    "gridOrder": "qualifying",
+    "incidentRate": 0.5
+  },
+  "cars": [
+    {
+      "id": "meridian",
+      "preset": "f1",
+      "grip": 2.12,
+      "downforce": 0.00088,
+      "topSpeed": 96.5,
+      "accel": 14.3
+    },
+    {
+      "id": "aurora",
+      "preset": "f1",
+      "grip": 2.1,
+      "downforce": 0.00093,
+      "topSpeed": 95
+    },
+    {
+      "id": "kestrel",
+      "preset": "f1",
+      "grip": 2.19,
+      "downforce": 0.00084,
+      "topSpeed": 95.6
+    },
+    {
+      "id": "corsair",
+      "preset": "f1",
+      "grip": 2.1,
+      "downforce": 0.00085,
+      "topSpeed": 96,
+      "brake": 1.12
+    },
+    {
+      "id": "helix",
+      "preset": "f1",
+      "grip": 2.09,
+      "downforce": 0.00081,
+      "topSpeed": 98.5,
+      "accel": 14.1
+    },
+    {
+      "id": "brightwater",
+      "preset": "f1",
+      "grip": 2.09,
+      "downforce": 0.00083,
+      "topSpeed": 95.6,
+      "accel": 15
+    },
+    {
+      "id": "lumen",
+      "preset": "f1",
+      "grip": 2.1,
+      "downforce": 0.00085,
+      "topSpeed": 96,
+      "accel": 13.9
+    },
+    {
+      "id": "saltire",
+      "preset": "f1",
+      "grip": 2.07,
+      "downforce": 0.00083,
+      "topSpeed": 98
+    },
+    {
+      "id": "ferro",
+      "preset": "f1",
+      "grip": 2.12,
+      "downforce": 0.00085,
+      "topSpeed": 95,
+      "accel": 13.4,
+      "brake": 1.05
+    },
+    {
+      "id": "ember",
+      "preset": "f1",
+      "grip": 2.08,
+      "downforce": 0.00081,
+      "topSpeed": 96.5,
+      "accel": 13.8
+    }
+  ],
+  "drivers": [
+    {
+      "name": "Abreu",
+      "car": "meridian",
+      "color": "#3a86ff"
+    },
+    {
+      "name": "Alvarez",
+      "car": "meridian",
+      "color": "#3a86ff"
+    },
+    {
+      "name": "Dlamini",
+      "car": "aurora",
+      "color": "#e63946"
+    },
+    {
+      "name": "Bianchi",
+      "car": "aurora",
+      "color": "#e63946"
+    },
+    {
+      "name": "Chen",
+      "car": "kestrel",
+      "color": "#f1f1f1"
+    },
+    {
+      "name": "Fontaine",
+      "car": "kestrel",
+      "color": "#f1f1f1"
+    },
+    {
+      "name": "Eriksen",
+      "car": "corsair",
+      "color": "#9b5de5"
+    },
+    {
+      "name": "Ito",
+      "car": "corsair",
+      "color": "#9b5de5"
+    },
+    {
+      "name": "Kowalski",
+      "car": "helix",
+      "color": "#2a9d8f"
+    },
+    {
+      "name": "Hughes",
+      "car": "helix",
+      "color": "#2a9d8f"
+    },
+    {
+      "name": "Laurent",
+      "car": "brightwater",
+      "color": "#00bbf9"
+    },
+    {
+      "name": "Jovanovic",
+      "car": "brightwater",
+      "color": "#00bbf9"
+    },
+    {
+      "name": "Olsen",
+      "car": "lumen",
+      "color": "#f4d03f"
+    },
+    {
+      "name": "Murphy",
+      "car": "lumen",
+      "color": "#f4d03f"
+    },
+    {
+      "name": "Petrov",
+      "car": "saltire",
+      "color": "#06d6a0"
+    },
+    {
+      "name": "Nakamura",
+      "car": "saltire",
+      "color": "#06d6a0"
+    },
+    {
+      "name": "Quinn",
+      "car": "ferro",
+      "color": "#f4a261"
+    },
+    {
+      "name": "Garcia",
+      "car": "ferro",
+      "color": "#f4a261"
+    },
+    {
+      "name": "Schmidt",
+      "car": "ember",
+      "color": "#ff70a6"
+    },
+    {
+      "name": "Reyes",
+      "car": "ember",
+      "color": "#ff70a6"
+    }
+  ],
+  "weather": {
+    "rain": [
+      {
+        "lap": 1,
+        "rain": 0.5
+      },
+      {
+        "lap": 4,
+        "rain": 0.1
+      },
+      {
+        "lap": 5,
+        "rain": 0
+      }
+    ]
+  }
+}

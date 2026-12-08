@@ -57,7 +57,7 @@ export function kerbsFor(t: Track, line: TrackPath): Kerbs {
 }
 
 /** Width (m) of one cell of the surface grid across the road. */
-const CELL = 0.25;
+export const CELL = 0.25;
 
 /**
  * Surface grip: a share of the car's grip (1 = clean dry asphalt) by position on the road, per
@@ -70,10 +70,19 @@ export class Surface {
   readonly grip: Float32Array;
   readonly kerbs: Kerbs;
 
-  constructor(readonly track: Track, line: TrackPath) {
+  /**
+   * `line`: the geometric racing line the kerbs are placed from. Or `copy`: the same kerbs with
+   * its own grid (a wet road, phase H: `wetSurface` in race/weather.ts).
+   */
+  constructor(readonly track: Track, line: TrackPath | null, copy?: { kerbs: Kerbs; grip: Float32Array }) {
     this.cells = Math.ceil(track.width / CELL);
+    if (copy) {
+      this.kerbs = copy.kerbs;
+      this.grip = copy.grip;
+      return;
+    }
     this.grip = new Float32Array(track.n * this.cells).fill(1);
-    this.kerbs = kerbsFor(track, line);
+    this.kerbs = kerbsFor(track, line!);
     const edge = track.width / 2;
     for (let i = 0; i < track.n; i++) {
       for (let c = 0; c < this.cells; c++) {

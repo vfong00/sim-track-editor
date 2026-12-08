@@ -23,7 +23,7 @@ installLineStore(import.meta.url, '../src/core');
 const SCENARIOS = [
   'f1-constructors-monza', 'f1-constructors-yas', 'gt3-laguna-seca', 'tests/fixtures/scenarios/gt3-laguna-seca-rolling',
   'mx5-cup-laguna-seca', 'safety-car-yas', 'tests/fixtures/scenarios/multiclass-silverstone',
-  'tests/fixtures/scenarios/drying-silverstone',
+  'tests/fixtures/scenarios/drying-silverstone', 'f1-constructors-silverstone-wet', 'mx5-cup-laguna-seca-wet',
 ];
 const SEEDS = [1, 2];
 
@@ -42,6 +42,8 @@ function hashRace(r: Race): Record<string, string> {
     events: h((u) => u(JSON.stringify(r.events))),
     decisions: h((u) => u(JSON.stringify(r.decisions))),
     logs: h((u) => u(JSON.stringify([r.scLog, r.gripLog, r.damageLog, r.planLog, r.replans]))),
+    // Rain (phase H): only in a race with weather, so dry races keep the same fields.
+    ...(r.rainLog.length ? { weather: h((u) => { u(JSON.stringify(r.rainLog)); r.waterLog.forEach((w) => u(w.grid)); }) } : {}),
   };
 }
 

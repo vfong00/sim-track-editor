@@ -139,6 +139,13 @@ export interface Scenario {
   drivers?: DriverEntry[];
   field?: FieldEntry;
   events?: EventEntry[];
+  /**
+   * Rain (phase H): rain strength 0–1 (1 heavy, still raceable) from a lap (when the leader starts
+   * it) or a minute of the race clock, and the water on the road at the start (mm; default what
+   * the starting rain leaves). Heavy rain at the start (0.7 or more) means a rolling start behind
+   * the safety car for two laps (the user's ruling, 2026-12-06).
+   */
+  weather?: { rain: { lap?: number; minute?: number; rain: number }[]; water?: number };
 }
 
 export interface ScenarioError {
@@ -357,7 +364,7 @@ function validateSectors(v: V, path: string, x: unknown): void {
 
 export function validateScenario(x: unknown): ScenarioError[] {
   const v: V = { errors: [] };
-  if (!object(v, '', x, ['name', 'seed', 'track', 'race', 'cars'], ['version', 'description', 'physics', 'drivers', 'field', 'events'])) return v.errors;
+  if (!object(v, '', x, ['name', 'seed', 'track', 'race', 'cars'], ['version', 'description', 'physics', 'drivers', 'field', 'events', 'weather'])) return v.errors;
   if (x.version !== undefined) {
     if (typeof x.version !== 'number' || !Number.isInteger(x.version) || x.version < 1) err(v, 'version', `must be a whole number ≥ 1 (got ${kind(x.version)})`);
     else if (x.version > SCENARIO_VERSION) err(v, 'version', `${x.version} is newer than this sim understands (${SCENARIO_VERSION}); update the sim`);
@@ -441,6 +448,22 @@ export function validateScenario(x: unknown): ScenarioError[] {
   if (!v.errors.some((e) => e.path.startsWith('drivers') || e.path.startsWith('field'))) {
     if (total === 0) err(v, 'drivers', 'the race needs at least one driver (list them in "drivers" or add a "field")');
     else if (total > MAX_CARS) err(v, 'drivers', `too many cars: ${total} (drivers plus field), at most ${MAX_CARS}`);
+  }
+
+  if (x.weather !== undefined && object(v, 'weather', x.weather, ['rain'], ['water'])) {
+    const w = x.weather;
+    num(v, 'weather.water', w.water, 0, 6, { optional: true });
+    if (array(v, 'weather.rain', w.rain, 1, 50)) {
+      (w.rain as unknown[]).forEach((e, i) => {
+        const p = `weather.rain[${i}]`;
+        if (!object(v, p, e, ['rain'], ['lap', 'minute'])) return;
+        num(v, `${p}.rain`, e.rain, 0, 1);
+        if (e.lap !== undefined && e.minute !== undefined) err(v, p, 'give a lap or a minute, not both');
+        if (e.lap === undefined && e.minute === undefined) err(v, p, 'give the lap or the minute it starts');
+        if (e.lap !== undefined && num(v, `${p}.lap`, e.lap, 1, RANGES.laps[1], { int: true }) && (e.lap as number) > laps) err(v, `${p}.lap`, `is after the last lap (${laps})`);
+        num(v, `${p}.minute`, e.minute, 0, 120, { optional: true });
+      });
+    }
   }
 
   if (x.events !== undefined && array(v, 'events', x.events, 0, 200)) {

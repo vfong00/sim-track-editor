@@ -58,13 +58,24 @@ export class LaneSet {
   /** Per lane, the surface grip share along it (what its speed plan pays for). */
   readonly grips: Float64Array[];
 
-  constructor(readonly track: Track, line?: TrackPath) {
-    this.line = line ?? geometricLine(track);
+  /** `wet` (phase H): the lanes of `wet.base` (the same paths) on another surface, a wet road's. */
+  constructor(readonly track: Track, line?: TrackPath, wet?: { base: LaneSet; surface: Surface }) {
     this.lim = dHard(track);
     this.wall = dWall(track);
+    if (wet) {
+      this.line = wet.base.line;
+      this.offsets = wet.base.offsets;
+      this.paths = wet.base.paths;
+      this.kappas = wet.base.kappas;
+      this.surface = wet.surface;
+      this.grips = this.paths.map((p) => Float64Array.from(p.d, (d, i) => this.surface.nodeGrip(i, d)));
+      return;
+    }
+    this.line = line ?? geometricLine(track);
     const k = Math.ceil((2 * this.lim) / this.step);
     this.offsets = [];
     this.paths = [];
+    this.kappas = [];
     for (let i = -k; i <= k; i++) {
       const off = i * this.step;
       this.offsets.push(off);
@@ -128,7 +139,7 @@ export class LaneSet {
   }
 
   /** Per-lane curvature arrays. */
-  readonly kappas: Float64Array[] = [];
+  readonly kappas: Float64Array[];
 
   /** Path length per metre of centerline (segment-constant, so stepping is exact on a lane). */
   stretch(s: number, delta: number): number {

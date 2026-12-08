@@ -81,6 +81,12 @@ export const TYRE = {
    */
   planStep: 0.01,
   planUp: 0.025,
+  /**
+   * Water cooling (phase H): cooling is (1 + wetCool · mm of water under the car, up to wetCoolMax)
+   * times the dry rate. A slick on a damp road can't reach its window; a wet on a dry one overheats.
+   */
+  wetCool: 1.2,
+  wetCoolMax: 1.5,
 };
 
 /**
@@ -90,12 +96,22 @@ export const TYRE = {
  * at the top of its window at the reference pace, so pushing overheats it sooner, and it comes in
  * sooner on an out-lap. Life is a share of TYRE.life.
  */
-export type Compound = 'soft' | 'medium' | 'hard';
+export type Compound = 'soft' | 'medium' | 'hard' | 'inter' | 'wet';
+/** The slicks: what a dry race plans with. */
 export const COMPOUND_NAMES: Compound[] = ['soft', 'medium', 'hard'];
+/**
+ * Every compound, the rain tyres too (phase H). The inter and the wet carry their grip in the water
+ * table (`WET_GRIP` in weather.ts), so their `grip` here is 1; their windows are low (water cools a
+ * tyre: on a dry road they overheat, lose grip and wear fast, which is what brings them in).
+ */
+export const ALL_COMPOUNDS: Compound[] = ['soft', 'medium', 'hard', 'inter', 'wet'];
+export const isRainTyre = (c: Compound | undefined) => c === 'inter' || c === 'wet';
 export const COMPOUNDS: Record<Compound, { grip: number; life: number; lo: number; hi: number; letter: string }> = {
   soft: { grip: 1.03, life: 0.3, lo: 75, hi: 95, letter: 'S' },
   medium: { grip: 1.015, life: 0.58, lo: 80, hi: 100, letter: 'M' },
   hard: { grip: 1, life: 1, lo: TYRE.lo, hi: TYRE.hi, letter: 'H' },
+  inter: { grip: 1, life: 0.5, lo: 55, hi: 85, letter: 'I' },
+  wet: { grip: 1, life: 0.45, lo: 40, hi: 72, letter: 'W' },
 };
 /**
  * Tyre blankets by class (°C a new set goes on at): F1 has them at 70; GT3 and the MX-5 don't, so
@@ -249,10 +265,10 @@ export const fuelMass = (fuel: number) => (1 + (FUEL.mass * fuel) / 60) / (1 + (
  * Advance a car's tyres and fuel by dt. `work` and `engine` are this tick's tyre and engine work
  * (`tyreWork`, `engineWork`); `wearRate` scales the wear (scenario `race.tyreWear`).
  */
-export function stepTyres(t: TyreState, cal: TyreCalibration, trackTemp: number, wearRate: number, work: number, engine: number, v: number, dt: number): void {
+export function stepTyres(t: TyreState, cal: TyreCalibration, trackTemp: number, wearRate: number, work: number, engine: number, v: number, dt: number, water = 0): void {
   // Heat per unit work so the reference lap settles near `mid` on the reference track: its mean
-  // cooling balances its mean work there.
-  const cool = coolRate(v);
+  // cooling balances its mean work there. Water under the tyres cools them more (phase H).
+  const cool = coolRate(v) * (water > 0 ? 1 + TYRE.wetCool * Math.min(water, TYRE.wetCoolMax) : 1);
   const ref = cal.work * TYRE.driven;
   const heat = (cal.cool * (TYRE.mid - TYRE.refTrack)) / ref;
   const c = compoundOf(t);

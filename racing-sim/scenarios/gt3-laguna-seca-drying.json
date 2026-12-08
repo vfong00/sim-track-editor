@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "GT3 at Laguna Seca, drying",
+  "description": "The GT3 field at Laguna Seca after a shower (phase H): light rain for the first six minutes on a wet track, then it stops and the line dries in about a quarter of an hour. They start on inters; who stops for slicks when? Rolling start, slow GT3 stops, 20 laps.",
+  "seed": 1,
+  "track": {
+    "type": "map",
+    "name": "laguna"
+  },
+  "race": {
+    "laps": 20,
+    "gridOrder": "qualifying",
+    "start": "rolling"
+  },
+  "cars": [
+    {
+      "id": "gt3",
+      "preset": "gt3"
+    }
+  ],
+  "field": {
+    "count": 16,
+    "pick": "mix",
+    "car": "gt3"
+  },
+  "weather": {
+    "rain": [
+      {
+        "minute": 0,
+        "rain": 0.25
+      },
+      {
+        "minute": 6,
+        "rain": 0
+      }
+    ]
+  }
+}

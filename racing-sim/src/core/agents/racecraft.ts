@@ -6,6 +6,7 @@ import type { Rng } from '../rng';
 import type { Corner } from '../track/corners';
 import { ALONGSIDE, avoidSlowCar, type GapRuleRelax, type Near, SIDE_GAP, trafficControls } from './controller';
 import { type DriverSpec, raceSpread, RHYTHM_SHARE } from './driver';
+import { SPRAY, sprayFrom } from '../race/weather';
 
 /** Range (m) of the wake behind a car… */
 export const WAKE_RANGE = 40;
@@ -210,6 +211,8 @@ export interface CraftContext {
   neutral?: boolean;
   /** Qualifying: at the limit, braking late (bravery) into every corner, not only in a fight. */
   push?: boolean;
+  /** Rain (phase H): the water under each car (mm, by car index), for the spray behind it. */
+  water?: Float64Array;
 }
 
 export interface CraftCar {
@@ -406,6 +409,11 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     }
   }
   let vEnv = plans.envelope(ahead, st.delta, depth.tow, depth.dirty);
+  // Spray (phase H): behind a car on a wet road the driver can't see the braking point or quite
+  // where the car ahead is: a margin off the plan, more mistakes, and no attacking blind.
+  let spray = 0;
+  if (ctx.water) for (const o of near) if (o.gap > 0) spray = Math.max(spray, sprayFrom(ctx.water[o.j], o.v, o.gap, o.dd));
+  if (spray > 0) vEnv *= 1 - SPRAY.pace * spray;
   if (ctx.push) {
     // A fresh go at each corner: how close to (or past) the limit this one is driven.
     if (ciMap !== cr.pushCorner) {
@@ -474,7 +482,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     // loose on the way out.
     const sty = drv.style;
     const styleRate = !sty ? 1 : braking ? 0.6 + 0.8 * sty.braking : (1.2 - 0.4 * sty.line) * (0.8 + 0.4 * sty.throttle);
-    const rate = (1 - drv.consistency) * (0.004 + 4 * excess) * styleRate;
+    const rate = (1 - drv.consistency) * (0.004 + 4 * excess) * styleRate * (1 + SPRAY.mistakes * spray);
     if (me.rng.next() < rate * dt && st.v > 15) {
       if (braking || cornering) {
         const power = !braking && sty !== undefined && st.aLong > 0 && me.rng.next() < POWER_SHARE * sty.throttle;
@@ -573,7 +581,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     // a car alongside drove the racing line shifted across, far slower into the corner (200 km/h
     // against Chen's 276 on the line), and was run into from behind.
     const alongside = !lapping && corner !== null && front.gap < HIT_LEN && Math.abs(front.dd) >= HIT_W && toCorner <= 60 && toCorner > 0;
-    const go = close && (lapping || toCorner > 60 || alongside) && me.rng.next() < (alongside ? want + ALONGSIDE_URGE : want);
+    const go = close && (lapping || toCorner > 60 || alongside) && me.rng.next() < (alongside ? want + ALONGSIDE_URGE : want) * (1 - SPRAY.blind * spray);
     if (go && alongside && !full) {
       const side = front.dd > 0 ? -1 : 1;
       cr.mode = 'attack';
@@ -914,7 +922,11 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     const toward = lineD + wantDelta - me.d;
     if (Math.abs(toward) > 0.2) {
       for (const o of near) {
-        if (Math.abs(o.gap) >= ALONGSIDE || o.v < 10 || Math.sign(o.dd) !== Math.sign(toward) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
+        // Alongside, or about to be within HOLD_AHEAD s at the speed we're closing (phase H, G's
+        // lap-1 squeezes at Monza T1: a car closing fast in the braking zone took the line onto a
+        // slower one it was drawing level with; held only once alongside, it was already moving across).
+        const closing = Math.max(0, o.gap > 0 ? st.v - o.v : o.v - st.v);
+        if (Math.abs(o.gap) >= ALONGSIDE + closing * HOLD_AHEAD || o.v < 10 || Math.sign(o.dd) !== Math.sign(toward) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
         wantDelta = me.d - lineD;
         break;
       }
@@ -946,6 +958,31 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // braking): held to the planned envelope, it could never leave its line once braking.
   const committed = cr.mode === 'attack' && cr.commit;
   wantDelta = feasibleDelta(me, wantDelta, depth, ahead, committed ? COMMIT_SLACK : 0.995, committed && !braking);
+  // Carried across by a sweeping line (phase H, G's lap-1 squeezes at Monza T1 and Yas T1): a car
+  // that keeps its offset from the racing line moves across the road with it (4 m in 25 m into
+  // Monza's chicane, 7 m/s across at Yas T1) onto a car alongside, though it never chose to move.
+  // Rule 3 amended holds a car's place across the road against where it means to go; this holds it
+  // against where it's carried. Holding a place against the sweep isn't steering (the car drives
+  // straighter than the line, not across it), so it goes to the controller as a feed-forward rate
+  // of the offset, past the lateral limit that counts movement against the line.
+  let holdRate = 0;
+  if (!committed && !ctx.neutral && avoid.hazard < 0) {
+    const L = lanes.track.length, wrap = (x: number) => ((x % L) + L) % L;
+    // Where the car will be across the road in half a second: the line's sweep plus what the
+    // steering can do toward the wanted offset in that time (the controller's lateral limit).
+    const sweep = lanes.lineD(wrap(st.s + st.v * 0.5)) - lineD;
+    const steer = 0.5 * Math.min(3, 0.5 + 0.08 * st.v);
+    const drift = sweep + clamp(wantDelta - st.delta, -steer, steer);
+    if (Math.abs(drift) > 0.3) {
+      for (const o of near) {
+        const closing = Math.max(0, o.gap > 0 ? st.v - o.v : o.v - st.v);
+        if (Math.abs(o.gap) >= ALONGSIDE + closing * HOLD_AHEAD || o.v < 10 || Math.sign(o.dd) !== Math.sign(drift) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
+        wantDelta = me.d - lineD;
+        holdRate = -(lanes.lineD(wrap(st.s + st.v * 0.1)) - lineD) / 0.1;
+        break;
+      }
+    }
+  }
   const braveNow = brave > 1 && vEnv < st.v && toCorner > 30;
   if (braveNow) vEnv = Math.min(st.v, vEnv * brave);
   if (cr.mode !== 'attack') cr.commit = false;
@@ -957,7 +994,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // A lane that's only capping top speed (no braking in it for the next second) isn't a limit
   // on speed carried from a tow (rule 1; see vEnv above).
   if (flatOut(me, tc.ctl.deltaTarget, depth, ahead)) vLane = Math.max(vLane, st.v);
-  const ctl = { ...tc.ctl, vTarget: Math.min(tc.ctl.vTarget, vLane), effects, ...(cr.mode === 'attack' && cr.commit ? { lateralSpeed: COMMIT_LATERAL } : {}) };
+  const ctl = { ...tc.ctl, vTarget: Math.min(tc.ctl.vTarget, vLane), effects, ...(cr.mode === 'attack' && cr.commit ? { lateralSpeed: COMMIT_LATERAL } : {}), ...(holdRate !== 0 && Math.abs(tc.ctl.deltaTarget - wantDelta) < 0.05 ? { deltaRate: holdRate } : {}) };
   return { ctl, following: tc.following, mistake: started, ...(choice ? { choice } : {}) };
 }
 
@@ -1000,6 +1037,8 @@ function flatOut(me: CraftCar, delta: number, depth: { tow: number; dirty: numbe
 }
 /** How much further than the side gap (m) a car alongside still pins me to my place across the road (rule 3 amended). */
 export const HOLD_REACH = 1.5;
+/** ...and a car closing on me (or I on it) counts as alongside this many seconds early. */
+export const HOLD_AHEAD = 0.8;
 /** Lap 1: extra following room, seconds of my speed at bravery 0.5 (more for a timid driver, less for a brave one). */
 export const LAP1_FOLLOW = 0.06;
 /** Lap 1: the grid side is held until this far (m) from the first corner's apex at the latest. */

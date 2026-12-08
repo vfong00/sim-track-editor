@@ -42,7 +42,7 @@ describe('Phase 6: invalid files fail with clear errors', () => {
     ['a list, not an object', () => [], ['must be an object (got an array)']],
     ['missing name', (s) => { delete s.name; return s; }, ['name: is required']],
     ['misspelt key', (s) => { s.race = { lpas: 3 }; return s; }, ['race.lpas: unknown key (did you mean "laps"?)', 'race.laps: is required']],
-    ['unknown top-level key', (s) => { s.weather = 'rain'; return s; }, ['weather: unknown key (allowed: ']],
+    ['unknown top-level key', (s) => { s.climate = 'rain'; return s; }, ['climate: unknown key (allowed: ']],
     ['laps out of range', (s) => { s.race.laps = 0; return s; }, ['race.laps: must be between 1 and 200 (got 0)']],
     ['fractional laps', (s) => { s.race.laps = 2.5; return s; }, ['race.laps: must be a whole number (got 2.5)']],
     ['rating out of range', (s) => { s.drivers[1].speed = 1.4; return s; }, ['drivers[1].speed: must be between 0 and 1 (got 1.4)']],
