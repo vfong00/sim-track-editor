@@ -112,7 +112,9 @@ export const CAR_PRESETS = {
   civilian: { label: 'Civilian car (Camry-like sedan)', topSpeed: 56, accel: 3.6, grip: 0.85, brake: 0.95, downforce: 0, trail: 2 },
   mx5: { label: 'MX-5 Cup (race car on slicks)', topSpeed: 60, accel: 5.0, grip: 1.35, brake: 1.0, downforce: 0, trail: 2 },
   road: { label: 'Sports car', topSpeed: 83, accel: 8, grip: 1.05, brake: 1.0, downforce: 0, trail: 1.95 },
-  gt3: { label: 'GT3', topSpeed: 79, accel: 8.5, grip: 1.35, brake: 1.05, downforce: 1.7e-4, trail: 1.85 },
+  // GT3 grip 1.35 → 1.5 and accel 8.5 → 9.5 in the tuning pass (F-2, the user 2026-12-08): ~6% slow at Laguna
+  // (1:26.1 against IMSA GTD's 1:20.9) and Yas (1:58.6 against the 2024 Gulf 12 Hours' ~1:51–1:53); now 1:22.1 and 1:53.4.
+  gt3: { label: 'GT3', topSpeed: 79, accel: 9.5, grip: 1.5, brake: 1.05, downforce: 1.7e-4, trail: 1.85 },
   lmp: { label: 'LMP (prototype)', topSpeed: 92, accel: 10, grip: 1.55, brake: 1.05, downforce: 4.0e-4, trail: 1.8 },
   f1: { label: 'F1', topSpeed: 96, accel: 14, grip: 2.1, brake: 1.0, downforce: 8.5e-4, trail: 1.7 },
 } as const;
