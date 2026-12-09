@@ -213,7 +213,7 @@ async function main(args: string[]) {
   const kinds = new Set((opt('kinds') ?? KINDS.join(',')).split(','));
   const top = Number(opt('top') ?? 8);
   const jobs = scenarios.flatMap((s) => seeds.map((seed) => ({ s, seed })));
-  const width = Math.max(1, availableParallelism() - 1);
+  const width = Math.max(1, Number(process.env.RACING_SIM_JOBS) || availableParallelism() - 1);
   const results: Moment[][] = new Array(jobs.length);
   const t0 = Date.now();
   let next = 0;

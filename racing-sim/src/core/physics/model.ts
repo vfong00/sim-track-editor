@@ -146,7 +146,11 @@ export interface PhysicsParams {
   gripLevel: number;
   /** Aerodynamic drag on/off (off is only useful for checking textbook formulas). */
   drag: boolean;
-  /** Drag reduction when slipstreaming right behind another car (0 = off). Phase 4. */
+  /**
+   * Drag reduction when slipstreaming right behind another car (0 = off). Phase 4. 0.25 until the
+   * tuning pass (F-3, the user 2026-12-09): ~20 km/h at Monza, so passes were done mid-straight and
+   * the lead swapped every lap; 0.15 leaves a run that gets the attacker to the braking zone.
+   */
   slipstream: number;
   /**
    * Dirty air (0 = off; Phase 4, by downforce since the racing-sim tuning pass): the share of
@@ -156,7 +160,7 @@ export interface PhysicsParams {
   dirtyAir: number;
 }
 
-export const DEFAULT_PHYSICS: PhysicsParams = { g: G, gripLevel: 1, drag: true, slipstream: 0.25, dirtyAir: 0.2 };
+export const DEFAULT_PHYSICS: PhysicsParams = { g: G, gripLevel: 1, drag: true, slipstream: 0.15, dirtyAir: 0.2 };
 
 /**
  * Mechanical grip lost in dirty air, as a share of the downforce lost (`dirtyAir`). With the

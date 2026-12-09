@@ -13,7 +13,9 @@ interface Job { scenario: Scenario; image?: string; seeds: number[] }
 type Msg = { k: number; r: RunResult };
 
 /** Worker threads to use for `runs` races: one per core but one, at most one per race. */
-export const defaultJobs = (runs: number) => Math.max(1, Math.min(runs, availableParallelism() - 1));
+/** Worker threads: one per core but one, or RACING_SIM_JOBS (keeps the machine usable while batches run). */
+export const maxJobs = () => Number(process.env.RACING_SIM_JOBS) || availableParallelism() - 1;
+export const defaultJobs = (runs: number) => Math.max(1, Math.min(runs, maxJobs()));
 
 function trackOf(s: Scenario, image?: string) {
   const png = image?.startsWith('data:image/png;base64,') ? decodeGrayPngBytes(Buffer.from(image.slice(22), 'base64')) : undefined;

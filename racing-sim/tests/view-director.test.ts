@@ -59,7 +59,8 @@ describe('steward game: scoring (K-Q4)', () => {
 
 describe('director and steward game on real races [slow]', () => {
   const races = [
-    ['mx5-cup-laguna-seca', 2],
+    // Seed 5 since the tuning pass's smaller tow (F-3): its 1:00.7 and 1:02.6 cases are one replay.
+    ['mx5-cup-laguna-seca', 5],
     ['safety-car-yas', 1],
   ] as const;
   const run = (name: string, seed: number, plan?: Director[]) => {
@@ -118,10 +119,10 @@ describe('director and steward game on real races [slow]', () => {
     expect(INCIDENT_PRIORITY.crash).toBeGreaterThan(INCIDENT_PRIORITY.contact);
   });
 
-  it('safety-car Yas s1: the 0:43 pile-up is one replay with two cases, each car under investigation among its cars (K-Q5)', () => {
-    const { r } = done[1];
+  it('MX-5 Laguna s5: the 1:00.7 and 1:02.6 cases are one replay, each car under investigation among its cars (K-Q5)', () => {
+    const { r } = done[0];
     const groups = gameCases(r);
-    const g = groups.find((x) => x.cases.some((c) => Math.abs(c.t - 43.3) < 0.5))!;
+    const g = groups.find((x) => x.cases.some((c) => Math.abs(c.t - 60.7) < 0.5))!;
     expect(g).toBeDefined();
     expect(g.cases.length).toBe(2);
     expect(g.from).toBeCloseTo(g.cases[0].t - STEWARD_GAME.pre, 6);

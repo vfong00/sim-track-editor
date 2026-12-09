@@ -203,6 +203,18 @@ export const STAY_RATE = 0.3;
 export const DEFEND_TIME = 2.5;
 /** …and a run this many m/s quicker behind makes the threat plain. */
 export const DEFEND_RUN = 6;
+/**
+ * An attacker pulling out of the tow on the straight is covered from this many seconds before the
+ * apex (tuning pass F-3, the user's Monza s1 ruling: the leader covers the first move, so the
+ * attacker needs a second; before, the window opened after the pass was done mid-straight).
+ */
+export const DEFEND_EARLY = 8;
+/** …once it shows a side this far (m) from my line. */
+export const DEFEND_SHOWN = 1.0;
+/** …and a car in my tow closing this many m/s quicker is a threat before it pulls out. */
+export const DEFEND_TOW = 3;
+/** An attacker switches to the other side only if level this many seconds before the apex. */
+export const SECOND_MOVE_MARGIN = 1.5;
 /** The dummy switches sides when braking is within this many seconds. */
 export const DUMMY_LEAD = 1.0;
 /** Exit room: a car level beside me on the outside of the exit is owed EXIT_MARGIN (controller.ts) more side spacing, up to EXIT_LEN past the apex. */
@@ -640,6 +652,12 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
         if (!open) continue;
         if (side > 0 ? leftBusy : rightBusy) continue;
         if (slotTaken(front.j, front.gap, target.d, side)) continue;
+        // The second move (tuning pass F-3): the side planned is shut, so the other side only if
+        // the run gets me level before braking; else stay in the tow for the next corner.
+        if (side !== first && !lapping && corner) {
+          const closing = st.v - cars[front.j].st.v;
+          if (closing <= 0 || front.gap / closing > toCorner / st.v - SECOND_MOVE_MARGIN) continue;
+        }
         cr.mode = 'attack';
         cr.other = front.j;
         cr.side = side;
@@ -831,33 +849,47 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // --- Defend: one move to the inside of the next corner when someone is close behind.
   // The window is ~2.5 s before the apex at speed (a fixed 220 m was 2 s at Monza's T1, often
   // over before the attacker showed its hand).
-  if (cr.mode === 'line' && !yieldTo && !ctx.neutral && avoid.hazard < 0 && off === 0 && behind && corner && cr.defendedCorner !== ci && toCorner < Math.max(220, DEFEND_TIME * st.v) && toCorner > 40 && !braking) {
-    const threat = cars[behind.j];
+  // Early (tuning pass F-3): a car closing in my tow on the straight, or one that has pulled out
+  // to attack, is covered up to DEFEND_EARLY s before the apex; otherwise the usual window.
+  let tower: Near | null = null;
+  for (const o of near) if (o.gap < -HIT_LEN + 0.5 && o.gap > -WAKE_RANGE && o.v > st.v + DEFEND_TOW && o.racing && (!tower || o.gap > tower.gap)) tower = o;
+  const attackOn = (o: Near | null) => !!o && cars[o.j].craft.mode === 'attack' && cars[o.j].craft.other === me.idx;
+  const shown = attackOn(behind) && Math.abs(behind!.dd) > DEFEND_SHOWN;
+  const inTow = !!tower && Math.abs(tower.dd) < DEFEND_SHOWN;
+  const usual = Math.max(220, DEFEND_TIME * st.v);
+  const early = (shown || inTow) && toCorner > usual;
+  const foe = early ? (shown ? behind : tower) : behind;
+  const defendWin = shown || inTow ? Math.max(usual, DEFEND_EARLY * st.v) : usual;
+  if (cr.mode === 'line' && !yieldTo && !ctx.neutral && avoid.hazard < 0 && off === 0 && foe && corner && cr.defendedCorner !== ci && toCorner < defendWin && toCorner > 40 && !braking) {
+    const threat = cars[foe.j];
     const attacking = threat.craft.mode === 'attack' && threat.craft.other === me.idx;
     // Still a weighted roll (drivers miss things), but the plainer the threat the likelier the
     // cover: a committed move or a big run out of the tow (the user's Monza ruling: Abreu, towed
     // and towing, had to cover the inside from Bianchi). Racecraft reads the subtler ones.
-    const run = clamp((behind.v - st.v) / DEFEND_RUN, 0, 1);
+    const run = clamp((foe.v - st.v) / DEFEND_RUN, 0, 1);
     const plain = (threat.craft.commit && attacking ? 0.5 : 0) + 0.4 * run;
     const pDefend = 1 - (1 - drv.racecraft * 0.6) * (1 - plain);
     // Nothing to defend against yet: decide later in the window, once there is.
-    const rival = !classQuicker(threat, me) && (attacking || behind.v > st.v + 1.5) && behind.gap > -15;
+    const rival = !classQuicker(threat, me) && (attacking || foe.v > st.v + 1.5) && foe.gap > (early ? -WAKE_RANGE : -15);
     // A class quicker car isn't a rival: hold the line and let it by.
     if (rival && me.rng.next() < pDefend) {
       cr.mode = 'defend';
       cr.corner = ci;
-      cr.other = behind.j;
+      cr.other = foe.j;
       // The cover (phase B, a mixed strategy): the inside, the side the attacker shows, or the
       // line to protect the exit; early, or late (just before braking, still legal). A high
       // racecraft driver leans toward the side this attacker has gone for before.
-      const seen = seenOf(cr, behind.j).attack;
+      const seen = seenOf(cr, foe.j).attack;
       const pIn = (seen.inside + 1) / (seen.inside + seen.outside + 2);
       const lean = exp(READ_GAIN * drv.racecraft * (pIn - 0.5));
       cr.cover = pick<Cover>({ inside: (0.5 + 0.3 * drv.aggression) * lean, mirror: (0.25 + 0.35 * drv.racecraft) / lean, line: 0.25 }, me.rng.next());
       cr.late = cr.cover !== 'line' && me.rng.next() < 0.2 + 0.4 * drv.aggression * drv.racecraft;
+      // Early: cover the side a move has shown, or the inside against a car still in the tow, now
+      // (the draws above are still made, so the stream of random numbers is the same).
+      if (early) { cr.cover = shown ? 'mirror' : 'inside'; cr.late = false; }
       cr.moved = false;
       cr.side = 0;
-      choice = { role: 'defend', other: behind.j, kind: cr.cover + (cr.late ? '-late' : ''), corner: ci };
+      choice = { role: 'defend', other: foe.j, kind: cr.cover + (cr.late ? '-late' : ''), corner: ci };
     }
     if (rival) cr.defendedCorner = ci; // the decision (either way) is made once per corner
   }

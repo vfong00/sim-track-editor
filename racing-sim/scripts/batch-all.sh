@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 # Batch every example scenario at once, one process each, each on its share of the cores (worker
 # threads). Before the speed pass (2026-11-29) a batch of five took ~30 min one after another and
 # 8.5 min side by side on a 6-core Mac.
@@ -18,8 +18,12 @@ npx esbuild src/cli/sim.ts --bundle --platform=node --format=esm --log-level=war
 if [ -n "$BASE" ]; then LIST=$(cd "$BASE" && ls *.json | sed 's/\.json$//')
 else LIST="f1-constructors-monza f1-constructors-yas gt3-laguna-seca mx5-cup-laguna-seca safety-car-yas"; fi
 # Each batch spreads its seeds over worker threads: the cores shared between the batches.
-COUNT=$(echo $LIST | wc -w); JOBS=$(( $(nproc) / COUNT )); [ "$JOBS" -lt 1 ] && JOBS=1
+# RACING_SIM_JOBS caps the cores used: past it, batches wait their turn.
+COUNT=$(echo $LIST | wc -w); CORES=${RACING_SIM_JOBS:-$(nproc)}; JOBS=$(( CORES / COUNT )); [ "$JOBS" -lt 1 ] && JOBS=1
+RUNNING=0
 for name in $LIST; do
+  if [ "$RUNNING" -ge "$CORES" ]; then wait -n; RUNNING=$((RUNNING - 1)); fi
+  RUNNING=$((RUNNING + 1))
   (cd "$SNAP" && node sim.mjs batch "scenarios/$name.json" --runs "$RUNS" --jobs "$JOBS" ${BASE:+--baseline "$BASE/$name.json"} ${SAVE:+--save-to "$SAVE/$name.json"} > "$OUT/$name.txt" 2>&1) &
 done
 wait
