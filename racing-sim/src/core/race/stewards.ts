@@ -164,9 +164,7 @@ export class Stewards {
     // Just back on the road: the rejoining car's fault.
     const ja = t - this.rejoinT[a] <= STEWARDS.rejoin, jb = t - this.rejoinT[b] <= STEWARDS.rejoin;
     if (ja !== jb) { const j = ja ? a : b; this.open(ev, 'rejoin', j, [j, j === a ? b : a]); return; }
-    const L = r.track.length;
-    let g = B.st.s - A.st.s;
-    if (g >= L / 2) g -= L; else if (g < -L / 2) g += L;
+    const g = r.track.gap(A.st.s, B.st.s);
     if (Math.abs(g) >= STEWARDS.rearShare * HIT_LEN) {
       // Nose to tail: the car behind sees the one in front (the user's phase E ruling).
       const rear = g > 0 ? a : b, front = rear === a ? b : a;

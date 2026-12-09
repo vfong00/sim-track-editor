@@ -178,7 +178,7 @@ export const engineWork = (drive: number, v: number) => (drive > 0 ? drive * v /
  */
 export function tyreCalibration(plans: LanePlans): TyreCalibration {
   const lanes = plans.lanes, model: CarModel = plans.model;
-  const k0 = lanes.zero, path = lanes.paths[k0], prof = plans.profile(k0);
+  const k0 = lanes.zero, path = lanes.paths[k0], prof = plans.profile(k0), grip0 = lanes.grip(k0);
   const n = path.n, v = prof.v;
   let work = 0, engine = 0, cool = 0, time = 0;
   for (let i = 0; i < n; i++) {
@@ -186,7 +186,7 @@ export function tyreCalibration(plans: LanePlans): TyreCalibration {
     const vm = Math.max(1, (v[i] + v[j]) / 2), dt = seg / vm;
     const aLong = (v[j] * v[j] - v[i] * v[i]) / (2 * seg);
     const aLat = vm * vm * path.kappa[i];
-    const mu = model.gripLimit(NO_EFFECTS, vm) * lanes.grips[k0][i];
+    const mu = model.gripLimit(NO_EFFECTS, vm) * grip0[i];
     const tire = aLong + model.cd * vm * vm;
     const usage = hypot(Math.min(Math.abs(aLat), mu), tire >= 0 ? tire : tire / model.spec.brake) / mu;
     work += tyreWork(usage, vm, 0, mu, 0) * dt;

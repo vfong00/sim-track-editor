@@ -376,7 +376,35 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   `useLineStore`; `RACING_SIM_LINE_STORE=off` turns it off). Multi-seed test checks go in files
   of their own (`examples-1..4`, `incident-rates-*`): vitest runs files side by side, not the
   tests in a file. For a change meant to be speed only, record `npx tsx scripts/fingerprint.ts
-  --save <file>` before and `--check <file>` after: every race must hash the same.
+  --save <file>` before and `--check <file>` after: every race must hash the same (it runs
+  RACING_SIM_JOBS scenarios at once, default one per core but one).
+- **Speed, second pass** (2026-12-09, H-1 and G-4; fingerprints unchanged). Seconds for one race,
+  `node sim.mjs scenario`, warm line store, before → after: Yas long rain 90.5 → 40.7, Yas long
+  21.7–24.1 → 17.0–18.8, Monza 11.0 → 10.4, Silverstone 9.7 → 8.9 (the viewer's default race;
+  10.4–11.0 s of main thread in Chrome, the same split). Where the time went, and what changed:
+  - Wet: the marshals' red-flag check summed the whole water grid every tick (37% of a wet race)
+    though it only counts with the rain over `RED.rainCap`: the rain is checked first now. Each
+    wet refresh built every lane's grip for every new lane set (12%): `LaneSet.grip(k)` works a
+    lane's out on first use. The rest of `refreshWet` (new surfaces, the wet lines from the store)
+    is ~7%.
+  - Re-plans: a car going back to plans it had (push levels flip in a fight and back: 4 in 10
+    re-plans at Monza, about half at Silverstone) gets them back from `replan`'s per-car
+    `RECENT_PLANS` instead of solving the same lanes again.
+  - What's left, dry and wet alike: ~45% solving lane speed profiles (`solveSpeedProfile`, asked
+    lazily by racecraft's `feasibleDelta` and `flatOut` after each re-plan: tyre, fuel, push, a
+    wet refresh), ~15% sampling envelopes, ~10% racecraft itself; collisions, strategy, the
+    stewards and marshals are each under 1%. Tried and dropped (no gain): skipping the solver's
+    second round where nothing changed, and effects as numbers instead of objects in the solver.
+  - The first run after any change to core solves its racing lines again (the store's version is
+    the code's hash): ~15 s more for a wet Yas race, a few s dry. Time races on the second run.
+  - Shared pieces: `Track.wrap` / `node` / `gap` (the lap arithmetic that was written out in
+    race, collide, stewards, batch, surface, weather and lanes); racecraft's `brakingIn(s)`,
+    `holdZone` and `pinnedToward` for rule 3, rule 3 amended and the sweep hold (two copies of
+    the same loop). `brakingIn` should also replace the `plans.envelope(ahead + st.v * X, …) <
+    st.v - 1` tests in the attack and defend code once the tuning pass's edits there are in.
+  - Two tests fail at d688056, before this pass and after it alike: `examples-2`
+    (`mx5-cup-laguna-seca-wet`: a car hits a stopped one, 566.5 Contact: Moreau and Weber) and
+    `racecraft-rules` (three wide, the middle car moves: 1 of 1 cases).
 
 ## Determinism (Node and the browser run the same race)
 

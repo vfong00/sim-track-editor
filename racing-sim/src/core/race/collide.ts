@@ -52,9 +52,7 @@ export function resolveCollisions(cars: Body[], lanes: LaneSet, edgeWall = false
       for (let j = i + 1; j < cars.length; j++) {
         const A = cars[i], B = cars[j];
         if (A.cleared || B.cleared || A.inPit || B.inPit) continue;
-        let ds = B.st.s - A.st.s;
-        if (ds >= L / 2) ds -= L;
-        else if (ds < -L / 2) ds += L;
+        const ds = lanes.track.gap(A.st.s, B.st.s);
         if (Math.abs(ds) >= HIT_LEN - 1e-9) continue;
         const dd = B.d - A.d;
         if (Math.abs(dd) >= HIT_W - 1e-9) continue;

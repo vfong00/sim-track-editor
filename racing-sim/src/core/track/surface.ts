@@ -125,8 +125,7 @@ export class Surface {
   }
 
   private node(s: number): number {
-    const L = this.track.length;
-    return Math.min(this.track.n - 1, Math.floor((((s % L) + L) % L) / this.track.ds));
+    return this.track.node(s);
   }
 
   /** Mean of f over the car's tyres: two points across each of the left and right tyres. */

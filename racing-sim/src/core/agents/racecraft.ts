@@ -298,8 +298,8 @@ export const KERB_LEAN_RADIUS = 150;
 /** Offset from the line (toward the kerb) a driver with kerb use `use` (0–1) aims for at s. */
 export function kerbLean(lanes: LaneSet, s: number, lineD: number, use: number): number {
   if (use <= 0) return 0;
-  const k = lanes.surface.kerbs, n = lanes.track.n;
-  const i = Math.min(n - 1, Math.floor((((s % lanes.track.length) + lanes.track.length) % lanes.track.length) / lanes.track.ds));
+  const k = lanes.surface.kerbs;
+  const i = lanes.track.node(s);
   const side = lineD > 0 ? 1 : -1;
   if (!(side > 0 ? k.left[i] : k.right[i])) return 0;
   // Only in a real corner: riding the kerb through a flat-out kink gains nothing.
@@ -466,6 +466,8 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   if (off > 0) vEnv *= Math.sqrt(1 - off * (1 - RUNOFF_GRIP));
   // In the braking zone for the next corner: the plan asks to slow down.
   const braking = vEnv < st.v - 1;
+  /** Braking for a corner within `secs` s at this speed (my lane's envelope there asks to slow down). */
+  const brakingIn = (secs: number) => plans.envelope(ahead + st.v * secs, st.delta, depth.tow, depth.dirty) < st.v - 1;
   // Kerb use (style, phase D): where the line runs near an edge that has a kerb, a driver who
   // likes kerbs takes more of it (the lanes' plans pay its grip; it spins more on the power).
   let wantDelta = drv.style ? kerbLean(lanes, st.s, lineD, drv.style.kerbs) : 0;
@@ -908,7 +910,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // for the corner close.
   let battle = false;
   const inLine = !!front && Math.abs(front.dd) < HIT_W;
-  if (cr.mode === 'line' && !ctx.neutral && corner && toCorner < 200 && inLine && plans.envelope(ahead + st.v * 1.5, st.delta, depth.tow, depth.dirty) < st.v - 1) {
+  if (cr.mode === 'line' && !ctx.neutral && corner && toCorner < 200 && inLine && brakingIn(1.5)) {
     for (const o of near) {
       if (o.gap <= HIT_LEN || o.gap > BATTLE_RANGE || !o.racing) continue;
       const c = cars[o.j].craft;
@@ -921,8 +923,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // toward a car pulled out close behind me on that side (Monza T5: a car diving on the car in
   // front moved 1 m across into the one pulled out behind it). Following the line is not a move.
   // From half a second before braking: a move started then is still going under braking (the
-  // car can't stop moving across at once).
-  if ((braking || plans.envelope(ahead + st.v * 0.5, st.delta, depth.tow, depth.dirty) < st.v - 1) && !ctx.neutral && avoid.hazard < 0) {
+  // car can't stop moving across at once). The same zone for rule 3 amended below.
+  const holdZone = !ctx.neutral && avoid.hazard < 0 && (braking || brakingIn(0.5));
+  if (holdZone) {
     for (const o of near) {
       if (o.gap >= 0 || o.gap < -12 || Math.abs(o.dd) < 1 || Math.abs(o.dd) > 4 || o.v < 10) continue;
       if ((wantDelta - st.delta) * Math.sign(o.dd) > 0) wantDelta = st.delta;
@@ -934,19 +937,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // Kowalski), and a middle car drove down the line onto the inside one (Jovanovic onto
   // Nakamura). Hold my place across the road instead (my d, not my offset from a sweeping line).
   // Not for a committed attacker: its move is the pass, judged by the rules above.
-  if ((braking || plans.envelope(ahead + st.v * 0.5, st.delta, depth.tow, depth.dirty) < st.v - 1) && !ctx.neutral && avoid.hazard < 0 && !(cr.mode === 'attack' && cr.commit)) {
+  if (holdZone && !(cr.mode === 'attack' && cr.commit)) {
     const toward = lineD + wantDelta - me.d;
-    if (Math.abs(toward) > 0.2) {
-      for (const o of near) {
-        // Alongside, or about to be within HOLD_AHEAD s at the speed we're closing (phase H, G's
-        // lap-1 squeezes at Monza T1: a car closing fast in the braking zone took the line onto a
-        // slower one it was drawing level with; held only once alongside, it was already moving across).
-        const closing = Math.max(0, o.gap > 0 ? st.v - o.v : o.v - st.v);
-        if (Math.abs(o.gap) >= ALONGSIDE + closing * HOLD_AHEAD || o.v < 10 || Math.sign(o.dd) !== Math.sign(toward) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
-        wantDelta = me.d - lineD;
-        break;
-      }
-    }
+    if (Math.abs(toward) > 0.2 && pinnedToward(near, st.v, toward)) wantDelta = me.d - lineD;
   }
 
   // --- Exit room: a car level beside me on the outside of the exit (its centre no more than
@@ -989,14 +982,9 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     const sweep = lanes.lineD(wrap(st.s + st.v * 0.5)) - lineD;
     const steer = 0.5 * Math.min(3, 0.5 + 0.08 * st.v);
     const drift = sweep + clamp(wantDelta - st.delta, -steer, steer);
-    if (Math.abs(drift) > 0.3) {
-      for (const o of near) {
-        const closing = Math.max(0, o.gap > 0 ? st.v - o.v : o.v - st.v);
-        if (Math.abs(o.gap) >= ALONGSIDE + closing * HOLD_AHEAD || o.v < 10 || Math.sign(o.dd) !== Math.sign(drift) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
-        wantDelta = me.d - lineD;
-        holdRate = -(lanes.lineD(wrap(st.s + st.v * 0.1)) - lineD) / 0.1;
-        break;
-      }
+    if (Math.abs(drift) > 0.3 && pinnedToward(near, st.v, drift)) {
+      wantDelta = me.d - lineD;
+      holdRate = -(lanes.lineD(wrap(st.s + st.v * 0.1)) - lineD) / 0.1;
     }
   }
   const braveNow = brave > 1 && vEnv < st.v && toCorner > 30;
@@ -1055,6 +1043,21 @@ function flatOut(me: CraftCar, delta: number, depth: { tow: number; dirty: numbe
 export const HOLD_REACH = 1.5;
 /** ...and a car closing on me (or I on it) counts as alongside this many seconds early. */
 export const HOLD_AHEAD = 0.8;
+/**
+ * Rule 3 amended: a car pins me to my place across the road on the side `dir` points to (its
+ * sign) when it is alongside there, or about to be within HOLD_AHEAD s at the speed we're closing
+ * (phase H, G's lap-1 squeezes at Monza T1: a car closing fast in the braking zone took the line
+ * onto a slower one it was drawing level with; held only once alongside, it was already moving
+ * across). Moving under my own steering (rule 3 amended) or carried by a sweeping line both count.
+ */
+function pinnedToward(near: Near[], v: number, dir: number): boolean {
+  for (const o of near) {
+    const closing = Math.max(0, o.gap > 0 ? v - o.v : o.v - v);
+    if (Math.abs(o.gap) >= ALONGSIDE + closing * HOLD_AHEAD || o.v < 10 || Math.sign(o.dd) !== Math.sign(dir) || Math.abs(o.dd) > SIDE_GAP + HOLD_REACH) continue;
+    return true;
+  }
+  return false;
+}
 /** Lap 1: extra following room, seconds of my speed at bravery 0.5 (more for a timid driver, less for a brave one). */
 export const LAP1_FOLLOW = 0.06;
 /** Lap 1: the grid side is held until this far (m) from the first corner's apex at the latest. */

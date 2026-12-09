@@ -230,8 +230,7 @@ export class Water {
   }
 
   node(s: number): number {
-    const L = this.track.length;
-    return Math.min(this.track.n - 1, Math.floor((((s % L) + L) % L) / this.track.ds));
+    return this.track.node(s);
   }
 
   /** One step of rain, drainage and evaporation (dt s, rain 0–1). */

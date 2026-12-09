@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { buildTrack, parseScenario, Race, scenarioLanes, scenarioRaceOptions } from '../src/core';
 import { decodeDataUrl } from '../src/cli/png-node';
 import { installLineStore } from '../src/cli/line-store';
@@ -73,7 +74,13 @@ function runOne(name: string): Promise<Record<string, Record<string, string>>> {
 
 async function all() {
   const t0 = Date.now();
-  const parts = await Promise.all(SCENARIOS.map(runOne));
+  // At most RACING_SIM_JOBS scenarios at once (default one per core but one), so the machine stays usable.
+  const jobs = Math.max(1, Number(process.env.RACING_SIM_JOBS) || cpus().length - 1);
+  const parts: Record<string, Record<string, string>>[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(jobs, SCENARIOS.length) }, async () => {
+    while (next < SCENARIOS.length) { const i = next++; parts[i] = await runOne(SCENARIOS[i]); }
+  }));
   const result = Object.assign({}, ...parts) as Record<string, Record<string, string>>;
   return { result, secs: (Date.now() - t0) / 1000 };
 }

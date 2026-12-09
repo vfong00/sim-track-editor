@@ -444,6 +444,8 @@ export const DRIFT = { max: 0.35, rise: 12, fall: 5 };
  * to the road: the spin angle while spinning or stopped, the drift angle (`RaceCar.drift`) while running.
  */
 export const FRAME_STRIDE = 5;
+/** Plans a car keeps to go back to (its current ones and the two before: 98% of the returns at Monza). */
+const RECENT_PLANS = 3;
 /** Ticks between tyre log samples (`Race.tyreLog`). */
 export const TYRE_LOG_EVERY = 30;
 
@@ -783,14 +785,27 @@ export class Race {
     return lanePlansFor(lanes ?? e.lanes ?? this.lanes, spec, this.paceFor(e, push), this.physics, e.driver.style, mass, PUSH.brake[pushIndex(push)]);
   }
 
-  /** New plans for a car's damage, tyres, fuel and push level (they replace the current ones). */
+  /**
+   * New plans for a car's damage, tyres, fuel and push level (they replace the current ones). A
+   * car going back to plans it just had (push levels flip in a fight and back: 4 in 10 re-plans at
+   * Monza) gets those again, already solved, instead of solving the same lanes anew.
+   */
   private replan(c: RaceCar): void {
-    const { model, plans } = this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass, c.push, c.lanes);
+    const key = { lanes: c.lanes, physics: this.physics, damage: c.damageLevel, tyre: c.planTyre, mass: c.planMass, push: c.push };
+    const recent = (this.recentPlans[c.idx] ??= []);
+    const same = (k: typeof key) => k.lanes === key.lanes && k.physics === key.physics && k.damage === key.damage && k.tyre === key.tyre && k.mass === key.mass && k.push === key.push;
+    const k = recent.findIndex((r) => same(r.key));
+    const hit = k >= 0 ? recent.splice(k, 1)[0] : { key, ...this.plansFor(c.entrant, c.damageLevel, c.planTyre, c.planMass, c.push, c.lanes) };
+    recent.unshift(hit);
+    if (recent.length > RECENT_PLANS) recent.pop();
+    const { model, plans } = hit;
     c.model = model;
     c.plans = plans;
     const v = this.views[c.idx];
     if (v) { v.model = model; v.plans = plans; }
   }
+  /** Each car's latest plans, newest first (`replan`). */
+  private readonly recentPlans: { key: { lanes: LaneSet; physics: PhysicsParams; damage: number; tyre: number; mass: number; push: number }; model: CarModel; plans: LanePlans }[][] = [];
 
   /**
    * Tyres and fuel after this tick's step: heat, wear and fuel from what the car just did; a
@@ -935,14 +950,11 @@ export class Race {
 
   /** Every other car relative to car i. */
   neighbours(i: number): Near[] {
-    const L = this.track.length;
     const me = this.cars[i];
     const out: Near[] = [];
     for (const o of this.cars) {
       if (o === me || o.cleared || o.inPit) continue;
-      let gap = o.st.s - me.st.s;
-      if (gap >= L / 2) gap -= L;
-      else if (gap < -L / 2) gap += L;
+      const gap = this.track.gap(me.st.s, o.st.s);
       if (gap > 300 || gap < -60) continue;
       // Queued behind another car it is still racing, down to QUEUE_SHARE of its plan: a car slowed
       // behind another at a hairpin apex was taken for a wreck, and a car 300 m back at full speed
@@ -1215,9 +1227,7 @@ export class Race {
     ctls.forEach((ctl, i) => {
       const j = ctl.squeezedBy ?? -1;
       if (j >= 0 && this.cars[j].st.v > 1) {
-        const c = this.cars[i], L = this.track.length;
-        let g = c.st.s - this.cars[j].st.s;
-        if (g >= L / 2) g -= L; else if (g < -L / 2) g += L;
+        const c = this.cars[i], g = this.track.gap(this.cars[j].st.s, c.st.s);
         c.lastTouchT = this.t;
         c.lastTouchWith = j;
         c.lastTouchLevel = g >= -ROOM_LEVEL;
@@ -1285,9 +1295,7 @@ export class Race {
       // Level (owed room) unless it's more than ROOM_LEVEL behind the car it touched: a car a few
       // metres back pushed wide in a touch ran out of room (phase E, the user's Monza s5 ruling:
       // Kowalski three wide into T9, "a few meters behind", not entitled).
-      const L = this.track.length;
-      let g = A.st.s - B.st.s;
-      if (g >= L / 2) g -= L; else if (g < -L / 2) g += L;
+      const g = this.track.gap(B.st.s, A.st.s);
       A.lastTouchLevel = g >= -ROOM_LEVEL;
       B.lastTouchLevel = -g >= -ROOM_LEVEL;
       if (hit.closing > 1 && !edgeWall) this.contactIncidents(hit, this.pairEvent.get(key) ?? -1);

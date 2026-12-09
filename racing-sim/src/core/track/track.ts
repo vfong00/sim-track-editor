@@ -162,8 +162,21 @@ export class Track {
     return Track.fromPolyline(closedSpline(ctrl, 4 / spacing), width, spacing);
   }
 
-  private wrap(s: number): number {
+  /** Arc length s brought onto the lap, [0, length). */
+  wrap(s: number): number {
     return ((s % this.length) + this.length) % this.length;
+  }
+
+  /** The sample at or before arc length s (any s: it wraps). */
+  node(s: number): number {
+    return Math.min(this.n - 1, Math.floor(this.wrap(s) / this.ds));
+  }
+
+  /** How far `to` is ahead of `from` along the lap (negative: behind), the short way round: [−length/2, length/2). Both on the lap. */
+  gap(from: number, to: number): number {
+    const L = this.length;
+    const g = to - from;
+    return g >= L / 2 ? g - L : g < -L / 2 ? g + L : g;
   }
 
   /** Centerline position at arc length s. */

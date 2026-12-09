@@ -71,8 +71,15 @@ export class LaneSet {
   readonly step = 1;
   /** Grip by position on the road (kerbs; rain later). */
   readonly surface: Surface;
-  /** Per lane, the surface grip share along it (what its speed plan pays for). */
-  readonly grips: Float64Array[];
+  /** Lane k's surface grip share along it (what its speed plan pays for), worked out on first use. */
+  grip(k: number): Float64Array {
+    return (this.gripCache[k] ??= Float64Array.from(this.paths[k].d, (d, i) => this.surface.nodeGrip(i, d)));
+  }
+  private readonly gripCache: (Float64Array | undefined)[] = [];
+  /** Every lane's grip share (works them all out). */
+  get grips(): Float64Array[] {
+    return this.paths.map((_, k) => this.grip(k));
+  }
 
   /** `wet` (phase H): the lanes of `wet.base` (the same paths) on another surface, a wet road's. */
   constructor(readonly track: Track, line?: TrackPath, wet?: { base: LaneSet; surface: Surface }) {
@@ -84,8 +91,8 @@ export class LaneSet {
       this.offsets = wet.base.offsets;
       this.paths = wet.base.paths;
       this.kappas = wet.base.kappas;
+      // A wet road's lanes come anew every WX_REFRESH s: only the lanes a car plans on get their grip.
       this.surface = wet.surface;
-      this.grips = this.paths.map((p) => Float64Array.from(p.d, (d, i) => this.surface.nodeGrip(i, d)));
       return;
     }
     this.line = line ?? geometricLine(track);
@@ -117,7 +124,6 @@ export class LaneSet {
       this.paths.push(pathFromOffsets(track, shiftedLane(this.line.d, off, lo, hi, Math.round(LANE_EASE / track.ds))));
     }
     this.surface = surfaceFor(track);
-    this.grips = this.paths.map((p) => Float64Array.from(p.d, (d, i) => this.surface.nodeGrip(i, d)));
   }
 
   get zero(): number {
@@ -191,7 +197,7 @@ export class LaneSet {
     const t = this.track, n = t.n;
     if (!this.minTables) this.minTables = [minTable(t.halfR), minTable(t.halfL)];
     const tab = this.minTables[side > 0 ? 1 : 0];
-    const i0 = Math.min(n - 1, Math.floor((((s % t.length) + t.length) % t.length) / t.ds));
+    const i0 = t.node(s);
     const m = Math.min(n, Math.max(1, Math.ceil(Math.max(0, ahead) / t.ds) + 2));
     // A range on the closed lap: [i0, i0 + m), split at the seam.
     const q = (a: number, b: number) => { const k = 31 - Math.clz32(b - a); return Math.min(tab[k][a], tab[k][b - (1 << k)]); };
@@ -361,14 +367,14 @@ export class LanePlans {
     this.dirtyInv = new Array(n);
   }
   private solveEnvelope(k: number, effects: Effects | undefined): Float64Array {
-    return solveSpeedProfile(this.lanes.paths[k], this.model, { effects, forward: false, brakeUse: this.brakeUse, grip: this.lanes.grips[k] }).v;
+    return solveSpeedProfile(this.lanes.paths[k], this.model, { effects, forward: false, brakeUse: this.brakeUse, grip: this.lanes.grip(k) }).v;
   }
   private envelope0(k: number): Float64Array {
     return (this.env[k] ??= this.solveEnvelope(k, this.effects));
   }
   /** Lane k's speed profile: the lap the driver really drives, braking with the share it plans with (its style). */
   profile(k: number): SpeedProfile {
-    return (this.prof[k] ??= solveSpeedProfile(this.lanes.paths[k], this.model, { effects: this.effects, brakeUse: this.brakeUse, grip: this.lanes.grips[k] }));
+    return (this.prof[k] ??= solveSpeedProfile(this.lanes.paths[k], this.model, { effects: this.effects, brakeUse: this.brakeUse, grip: this.lanes.grip(k) }));
   }
   /** Every lane's profile (solves them all). */
   get profiles(): SpeedProfile[] {
@@ -472,10 +478,7 @@ function smoothPeriodic(a: Float64Array, half: number): void {
 
 export const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
 
-export function segIndex(s: number, track: Track): number {
-  const u = (((s % track.length) + track.length) % track.length) / track.ds;
-  return Math.min(Math.floor(u), track.n - 1);
-}
+export const segIndex = (s: number, track: Track): number => track.node(s);
 
 function interpNode(arr: Float64Array, u: number): number {
   const n = arr.length;

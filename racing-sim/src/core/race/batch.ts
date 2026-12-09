@@ -315,7 +315,7 @@ export function lap1Pinches(r: Race): number {
   const lap2 = r.events.find((e) => e.lap >= 2)?.t ?? r.t;
   const end = Math.min(r.frames.length, Math.ceil(lap2 / r.dt));
   const at = (k: number, i: number) => { const f = r.frames[k], o = i * FRAME_STRIDE; return { s: f[o], d: f[o + 1], v: f[o + 2], status: f[o + 4] }; };
-  const gap = (a: { s: number }, b: { s: number }) => { let g = b.s - a.s; if (g >= L / 2) g -= L; else if (g < -L / 2) g += L; return g; };
+  const gap = (a: { s: number }, b: { s: number }) => r.track.gap(a.s, b.s);
   const last = new Map<number, number>();
   let bad = 0;
   for (let k = W; k < end; k++) {

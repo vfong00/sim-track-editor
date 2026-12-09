@@ -253,8 +253,8 @@ export class Marshals {
     }
 
     // Race control: red > safety car > VSC, by what is on track now.
-    const wet = r.water ? r.water.mean() : 0;
-    if (wet > RED.water && r.rainNow() > RED.rainCap) { if (Number.isNaN(this.wetSince)) this.wetSince = t; } else this.wetSince = NaN;
+    // The rain first: the mean sums the whole water grid (a third of a wet race's time, every tick).
+    if (r.rainNow() > RED.rainCap && (r.water ? r.water.mean() : 0) > RED.water) { if (Number.isNaN(this.wetSince)) this.wetSince = t; } else this.wetSince = NaN;
     const waterRed = !Number.isNaN(this.wetSince) && t - this.wetSince >= RED.waterFor;
     const lapsLeft = r.laps - r.leaderLap;
     if (!r.leaderFinished) {
