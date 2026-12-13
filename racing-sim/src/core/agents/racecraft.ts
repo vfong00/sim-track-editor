@@ -54,9 +54,15 @@ export const DIRTY_RANGE = 30;
 export const CLASS_GAP = 0.04;
 export const CLASS_FROM = 30;
 
-/** Whether car `fast` is a class quicker than car `slow` (CLASS_GAP or more over a clean-air lap). */
+/**
+ * Whether car `fast` is a class quicker than car `slow` (CLASS_GAP or more over a clean-air lap), by
+ * the cars' class pace (as they started), not their pace now: in a crossover, slicks against wets
+ * read as two classes, and the slower held its line and let the other by (tuning pass H-5). And
+ * only between classes: F1 teams at Yas are up to 6.5% apart, over CLASS_GAP.
+ */
+const classPace = (c: CraftCar) => c.classLap ?? c.plans.lapTime;
 export const classQuicker = (fast: CraftCar, slow: CraftCar) =>
-  slow.plans.lapTime - fast.plans.lapTime >= CLASS_GAP * slow.plans.lapTime;
+  (fast.carClass === undefined || fast.carClass !== slow.carClass) && classPace(slow) - classPace(fast) >= CLASS_GAP * classPace(slow);
 
 export type Mode = 'line' | 'attack' | 'defend';
 
@@ -246,6 +252,10 @@ export interface CraftCar {
   d: number;
   model: CarModel;
   plans: LanePlans;
+  /** The car's clean-air lap as it started (its class's pace; the race sets it): what classes compare. */
+  classLap?: number;
+  /** The car's class (its preset; none for a custom car): cars of one class are never a class apart. */
+  carClass?: string;
   driver: DriverSpec;
   craft: Craft;
   rng: Rng;

@@ -250,6 +250,8 @@ export interface RaceCar {
   /** Highest line crossing seen (0 = crossed the start line, k = completed k laps). */
   crossings: number;
   lapTimes: number[];
+  /** Clean-air lap of the car as it started (its class's pace): who is a class quicker (tuning pass H-5). */
+  classLap: number;
   lastCross: number;
   finished: boolean;
   finishTime: number;
@@ -718,7 +720,7 @@ export class Race {
       return {
         idx, entrant: e, lanes, model, plans, st, d, rng,
         ...(quali || rolling ? { startDelay: 0, launch: 1 } : this.standingStart(e, rng)),
-        crossings: -1, lapTimes: [], lastCross: NaN, finished: false, finishTime: NaN, finishLaps: 0, cp: [], following: -1,
+        classLap: plans.lapTime, crossings: -1, lapTimes: [], lastCross: NaN, finished: false, finishTime: NaN, finishLaps: 0, cp: [], following: -1,
         craft: newCraft(), wake: -1,
         status: 'run', dnf: false, fixed: false, yaw: 0, yawRate: 0, drift: 0, vSpin: 0, restartAt: 0, offEvent: -1, cause: -1,
         lastSlideLog: -Infinity, lastSlideT: -Infinity, lastTouchT: -Infinity, lastTouchWith: -1, lastTouchLevel: true, edgeT: NaN, damage: 0, damageLevel: 0, stillSince: NaN, outSince: NaN, cleared: false, crossTimes: [],
@@ -1171,7 +1173,7 @@ export class Race {
       this.stewards!.step();
     }
     if (this.views.length !== this.cars.length) {
-      this.views = this.cars.map((x) => ({ idx: x.idx, st: x.st, d: x.d, model: x.model, plans: x.plans, driver: x.entrant.driver, craft: x.craft, rng: x.rng }));
+      this.views = this.cars.map((x) => ({ idx: x.idx, st: x.st, d: x.d, model: x.model, plans: x.plans, classLap: x.classLap, carClass: x.entrant.car.preset, driver: x.entrant.driver, craft: x.craft, rng: x.rng }));
     }
     for (const v of this.views) v.d = this.cars[v.idx].d;
     if (this.rolling && !this.green && this.cars.some((c) => c.st.dist >= 0)) {
@@ -2290,8 +2292,9 @@ export class Race {
       let ahead: Near | null = null;
       for (const o of this.neighbours(me.idx)) if (o.gap > 0 && racing(this.cars[o.j]) && (!ahead || o.gap < ahead.gap)) ahead = o;
       if (!ahead || ahead.gap > me.st.v * 1.0) continue;
-      const slow = this.cars[ahead.j].plans.lapTime;
-      if (slow - me.plans.lapTime >= CLASS_GAP * slow) this.trafficTime += TRAIN_EVERY * this.dt;
+      const o = this.cars[ahead.j], slow = o.classLap;
+      const sameClass = o.entrant.car.preset !== undefined && o.entrant.car.preset === me.entrant.car.preset;
+      if (!sameClass && slow - me.classLap >= CLASS_GAP * slow) this.trafficTime += TRAIN_EVERY * this.dt;
     }
   }
 
