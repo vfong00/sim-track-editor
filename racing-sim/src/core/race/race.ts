@@ -1316,6 +1316,9 @@ export class Race {
     const order = this.log();
     this.detectPasses(order);
     if (this.tick % TRAIN_EVERY === 0) this.sampleTrains();
+    // The stewards rule on what's still open once the race is over (tuning pass: a case in the last
+    // 30 s, Monza s2 Abreu into Alvarez on the last lap, was still under investigation at the end).
+    if (this.stewards && this.finished) this.stewards.closeOut();
   }
 
   /** The corner nearest to s (by apex), for incident lines. */

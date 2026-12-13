@@ -242,6 +242,11 @@ export class Stewards {
     return -1;
   }
 
+  /** After the race: decide every case still open (one made in the last `delay` s), on what followed it so far. */
+  closeOut(): void {
+    for (const c of [...this.cases]) if (Number.isNaN(c.decidedAt)) this.decide(c);
+  }
+
   /** Once a tick: due decisions, give-backs, speed through double yellows. */
   step(): void {
     const r = this.r, t = r.t;

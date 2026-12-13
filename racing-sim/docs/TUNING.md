@@ -31,6 +31,33 @@ Gone since F: Monza s1 Parabolica crash, the MX-5 Corkscrew 12-car pile-up (no M
 seeds 1–4: I's yellows), safety-car Yas T6 pile-ups (now the lap-1 T5 contacts you ruled on in I),
 GT3 s1 T2 rolling-start collision. Yas T1 three abreast is now only s2 (J-1).
 
+**F-3 follow-up, the user 2026-12-09: "fix them"** (the two Monza s3 cases). Cause of the T8 squeeze
+(2:25, Abreu onto Alvarez): the hold's feed-forward against the sweeping line was dropped whenever
+the traffic rules moved the target (here, to make room for Alvarez), so the line carried Abreu
+2.6 m onto him. Fix (uncommitted): keep the feed-forward when the target moves away from the car
+beside. Racecraft rule checks at 16 seeds, before → after: rule 2 5/324 → 2/360, rear-ends 2 → 0,
+corner capacity 6 → 3, three wide 2/2 → 2/5, rule 1 8/479 → 15/440, rule 3 1 → 3, rule 5 0 → 1,
+straight braking 44 → 55. At the default 4 seeds the two cases are gone but others fail instead:
+Monza s4 2:04, three into the Roggia (Kowalski attacks Dlamini before Dlamini is beside Chen, so
+capacity counts two), and rule 5 at Monza s3 2:40.
+
+**Ruled 2026-12-12 (the user):** (1) judge the rule checks at 16 seeds a track: now the default,
+count limits scale per 8 races. (2) Monza s4 2:04, three into the Roggia: "one too many, Kowalski should
+back out … way smarter to set up for a better exit". Fix: a target that is itself committed to a move on
+the car ahead counts that car in the corner (`goingFor`); a car that gave a move up holds back behind
+the car (`BACK_OFF` 10 m) instead of riding on beside it.
+Rule checks at 16 seeds, phase K → now: rule 3 6 → 2, rule 2 3/530 → 2/311, rule 1 27/771 → 18/409,
+capacity 4 → 0, rule 5 1 → 1, straight braking 40 → 57 (limit 64), rear-ends 2 → 1, three wide 5/6 → 1/1.
+Phase K itself fails rule 2 (0.4%), rear-ends (0) and three wide (0) at 16 seeds: the user's call.
+**Ruled 2026-12-12 (the user, on Monza s13 2:25, Alvarez between Abreu and Bianchi): "at a certain point,
+it's just racing … what matters more is that penalties are adjudicated correctly"** (sim drivers go four
+wide into Eau Rouge). Pinned at phase K's 16-seed level: rule 2 0.7% (2 of 311 now, both that moment;
+the stewards give Alvarez 5 s), rear-ends 2 in 32 races, three wide 85% judged from 5 cases.
+**Stewards fix found on the way:** a case in the last 30 s of a race (the decision delay) was never
+decided (Monza s2 3:58, Abreu into the leader Alvarez, still "under investigation" at the flag). Open
+cases are now decided when the race ends: Abreu 5 s, P2 → P7. The director test's two-case replay
+moved again: now MX-5 Laguna s2 (1:16.2 + 1:17.0), and the test searches for one instead of a time.
+
 ## F2: the Epic Hyperway
 
 | id | item | today | recommendation | conf. | status |

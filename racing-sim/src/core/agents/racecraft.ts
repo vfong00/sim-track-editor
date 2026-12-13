@@ -213,6 +213,8 @@ export const DEFEND_EARLY = 8;
 export const DEFEND_SHOWN = 1.0;
 /** …and a car in my tow closing this many m/s quicker is a threat before it pulls out. */
 export const DEFEND_TOW = 3;
+/** Backed out of a move: hold back while this far (m) past side by side behind the car given up on. */
+export const BACK_OFF = 10;
 /** An attacker switches to the other side only if level this many seconds before the apex. */
 export const SECOND_MOVE_MARGIN = 1.5;
 /** The dummy switches sides when braking is within this many seconds. */
@@ -570,11 +572,21 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   const slotTaken = (tj: number, tg: number, td: number, side: number) => near.some((o) =>
     o.j !== tj && o.gap > -HIT_LEN && o.gap < tg + ALONGSIDE && side * (o.d - td) > 1.2 && side * (o.d - me.d) > -HIT_W);
 
+  // --- Car `t` is itself committed to a move on a car ahead of it, not yet beside it: that car
+  // will be in the corner too (tuning pass, the user's Monza s4 ruling: Kowalski went for Dlamini
+  // as Dlamini went for Chen, three into the Roggia; "one too many, Kowalski should back out").
+  const goingFor = (t: Near) => {
+    const c = cars[t.j].craft;
+    if (c.mode !== 'attack' || !c.commit) return false;
+    const x = near.find((o) => o.j === c.other);
+    return !!x && x.gap > t.gap && Math.abs(x.gap - t.gap) >= ALONGSIDE && x.gap - t.gap < 3 * ALONGSIDE;
+  };
   // --- Cars contesting the corner with car `t` (ahead of me): t, me, every car already beside
   // it or about to be (within ALONGSIDE of it nose to tail, off its line), and every car already
   // committed to passing it.
   const contesting = (t: Near) => 2 + near.filter((o) => o.j !== t.j && o.gap > 0 && Math.abs(o.gap - t.gap) < ALONGSIDE && Math.abs(o.d - t.d) > 1.2).length
-    + cars.filter((c) => c.idx !== me.idx && c.craft.mode === 'attack' && c.craft.commit && c.craft.other === t.j && !near.some((o) => o.j === c.idx && o.gap > 0 && Math.abs(o.gap - t.gap) < ALONGSIDE)).length;
+    + cars.filter((c) => c.idx !== me.idx && c.craft.mode === 'attack' && c.craft.commit && c.craft.other === t.j && !near.some((o) => o.j === c.idx && o.gap > 0 && Math.abs(o.gap - t.gap) < ALONGSIDE)).length
+    + (goingFor(t) ? 1 : 0);
 
   // --- Blue flag: a class quicker car pulling out to pass me. I drop my own battle (attack or
   // defence) and give it the side it is going for, until it is by.
@@ -1006,7 +1018,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // against where it's carried. Holding a place against the sweep isn't steering (the car drives
   // straighter than the line, not across it), so it goes to the controller as a feed-forward rate
   // of the offset, past the lateral limit that counts movement against the line.
-  let holdRate = 0;
+  let holdRate = 0, holdDir = 0;
   if (!committed && !ctx.neutral && avoid.hazard < 0) {
     const L = lanes.track.length, wrap = (x: number) => ((x % L) + L) % L;
     // Where the car will be across the road in half a second: the line's sweep plus what the
@@ -1017,12 +1029,23 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
     if (Math.abs(drift) > 0.3 && pinnedToward(near, st.v, drift)) {
       wantDelta = me.d - lineD;
       holdRate = -(lanes.lineD(wrap(st.s + st.v * 0.1)) - lineD) / 0.1;
+      holdDir = Math.sign(drift);
     }
+  }
+  // Backed out of a move into this corner (gave it up): drop in behind the car instead of riding
+  // on beside it at full speed, and set up for the exit (the user's Monza s4 ruling: Kowalski
+  // stayed out alongside after giving up, and the three went into the Roggia side by side).
+  if (cr.mode === 'line' && cr.gaveUp === ci && corner && toCorner > 0) {
+    const o = near.find((x) => x.j === cr.other);
+    if (o && o.gap > 0 && o.gap < ALONGSIDE + BACK_OFF && Math.abs(o.dd) > 1.2) vEnv = Math.min(vEnv, o.v - 1);
   }
   const braveNow = brave > 1 && vEnv < st.v && toCorner > 30;
   if (braveNow) vEnv = Math.min(st.v, vEnv * brave);
   if (cr.mode !== 'attack') cr.commit = false;
   const tc = trafficControls(view, near, wantDelta, vEnv, battle ? BATTLE_BRAKE : undefined, { ...(cr.mode === 'attack' ? relax : {}), ...(owed >= 0 ? { yieldTo: owed } : {}), ...(exitRoom >= 0 ? { exitRoom } : {}), ...(st.dist < lanes.track.length && !ctx.push ? { extraRoom: LAP1_FOLLOW * st.v * (1.5 - drv.bravery) * (1 - contactTolerance(me.model.spec)) } : {}) });
+  // (The hold's feed-forward stays when the traffic rules move the target further from the car
+  // beside, making it room: without it the sweeping line carried the car across anyway. Tuning
+  // pass, Monza s3 T8: Abreu, told to make room for Alvarez, was carried 2.6 m onto him.)
   // Moving across the road: respect the speed of the lane we're heading for too, so a car isn't
   // carried onto a tighter line faster than it can take it.
   let vLane = plans.envelope(ahead, tc.ctl.deltaTarget, depth.tow, depth.dirty);
@@ -1030,7 +1053,7 @@ export function raceCraft(me: CraftCar, near: Near[], cars: CraftCar[], ctx: Cra
   // A lane that's only capping top speed (no braking in it for the next second) isn't a limit
   // on speed carried from a tow (rule 1; see vEnv above).
   if (flatOut(me, tc.ctl.deltaTarget, depth, ahead)) vLane = Math.max(vLane, st.v);
-  const ctl = { ...tc.ctl, vTarget: Math.min(tc.ctl.vTarget, vLane), effects, ...(cr.mode === 'attack' && cr.commit ? { lateralSpeed: COMMIT_LATERAL } : {}), ...(holdRate !== 0 && Math.abs(tc.ctl.deltaTarget - wantDelta) < 0.05 ? { deltaRate: holdRate } : {}) };
+  const ctl = { ...tc.ctl, vTarget: Math.min(tc.ctl.vTarget, vLane), effects, ...(cr.mode === 'attack' && cr.commit ? { lateralSpeed: COMMIT_LATERAL } : {}), ...(holdRate !== 0 && (Math.abs(tc.ctl.deltaTarget - wantDelta) < 0.05 || (tc.ctl.deltaTarget - wantDelta) * holdDir < 0) ? { deltaRate: holdRate } : {}) };
   return { ctl, following: tc.following, mistake: started, ...(choice ? { choice } : {}) };
 }
 

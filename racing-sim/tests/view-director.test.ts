@@ -59,8 +59,8 @@ describe('steward game: scoring (K-Q4)', () => {
 
 describe('director and steward game on real races [slow]', () => {
   const races = [
-    // Seed 5 since the tuning pass's smaller tow (F-3): its 1:00.7 and 1:02.6 cases are one replay.
-    ['mx5-cup-laguna-seca', 5],
+    // Seed 2 (tuning pass, 2026-12-12): its 1:16.2 and 1:17.0 cases are one replay (the K-Q5 test searches for one).
+    ['mx5-cup-laguna-seca', 2],
     ['safety-car-yas', 1],
   ] as const;
   const run = (name: string, seed: number, plan?: Director[]) => {
@@ -119,12 +119,13 @@ describe('director and steward game on real races [slow]', () => {
     expect(INCIDENT_PRIORITY.crash).toBeGreaterThan(INCIDENT_PRIORITY.contact);
   });
 
-  it('MX-5 Laguna s5: the 1:00.7 and 1:02.6 cases are one replay, each car under investigation among its cars (K-Q5)', () => {
-    const { r } = done[0];
+  // Searched, not pinned (tuning pass: the pinned moment moved with every change to the driving).
+  it('cases close together are one replay, each car under investigation among its cars (K-Q5)', () => {
+    const found = done.map(({ r }) => ({ r, g: gameCases(r).find((x) => x.cases.length === 2) })).find((x) => x.g)!;
+    expect(found).toBeDefined();
+    const { r, g } = found as { r: (typeof done)[number]['r']; g: NonNullable<typeof found.g> };
     const groups = gameCases(r);
-    const g = groups.find((x) => x.cases.some((c) => Math.abs(c.t - 60.7) < 0.5))!;
-    expect(g).toBeDefined();
-    expect(g.cases.length).toBe(2);
+    expect(g.cases[1].t - g.cases[0].t).toBeLessThanOrEqual(STEWARD_GAME.group);
     expect(g.from).toBeCloseTo(g.cases[0].t - STEWARD_GAME.pre, 6);
     expect(g.to).toBeCloseTo(g.cases[1].t + STEWARD_GAME.post, 6);
     for (const grp of groups) for (const c of grp.cases) {
