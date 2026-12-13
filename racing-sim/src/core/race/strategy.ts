@@ -36,6 +36,8 @@ export const STRAT = {
   /** Cover: the car behind pitted within this gap (s), our planned stop within this many laps. */
   coverGap: 4.5,
   coverWindow: 6,
+  /** Undercut: not if the car would rejoin within this many seconds behind another car (tuning pass G-1). */
+  rejoinGap: 1.5,
   /** A stop under a safety car only for at least this much gain (s) over staying out (tuning pass G-3). */
   scGain: 3,
 };

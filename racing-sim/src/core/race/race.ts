@@ -1659,17 +1659,38 @@ export class Race {
     }
   }
 
-  /** The two laps after an undercut: what `me` gains on `rival` by stopping now onto `next`, the rival stopping a lap later (s). */
-  private undercutGain(me: RaceCar, rival: RaceCar, next: Compound): number {
+  /**
+   * The two laps after an undercut: what `me` gains on `rival` by stopping now onto `next` driven at
+   * `push`, the rival stopping a lap later (s). Each at the push it will drive (tuning pass G-1: at
+   * push 0 for both, a GT3 onto mediums it must nurse to the flag was planned 1.1 s a lap quicker
+   * than the car on old hards; it was level, and 3% of tries got ahead).
+   */
+  private undercutGain(me: RaceCar, rival: RaceCar, next: Compound, push: Push): number {
     const m = me.strat!.model, r = rival.strat!.model;
     const rc = rival.tyre?.compound ?? 'hard', rw = rival.tyre?.wear ?? 0;
     const rNext = rival.strat!.plan.stints[1]?.compound ?? next;
     const rRate = rival.strat!.rate > 0 ? rival.strat!.rate : r.wear[rc];
-    const meA = lapAt(m, next, 0.5 * m.wear[next]) + m.outLap[next];
-    const rivalA = lapAt(r, rc, rw + 0.5 * rRate);
-    const meB = lapAt(m, next, 1.5 * m.wear[next]);
-    const rivalB = lapAt(r, rNext, 0.5 * r.wear[rNext]) + r.outLap[rNext];
+    const rPush = Math.max(-2, Math.min(2, Math.round(rival.push))) as Push, rNextPush = rival.strat!.plan.stints[1]?.push ?? 0;
+    const meA = lapAt(m, next, 0.5 * m.wear[next], push) + m.outLap[next];
+    const rivalA = lapAt(r, rc, rw + 0.5 * rRate, rPush);
+    const meB = lapAt(m, next, 1.5 * m.wear[next], push);
+    const rivalB = lapAt(r, rNext, 0.5 * r.wear[rNext], rNextPush) + r.outLap[rNext];
     return rivalA - meA + (rivalB - meB);
+  }
+
+  /**
+   * Would `c`, stopping now, come out of the lane just behind another car (not `target`): one now
+   * between `pitLoss − STRAT.rejoinGap` and `pitLoss` s behind it (tuning pass G-1: GT3 undercuts
+   * rejoined 5–7 places down, stuck at ~0.5 s a lap, and 3% got ahead).
+   */
+  private rejoinsInTraffic(c: RaceCar, target: RaceCar): boolean {
+    const loss = c.strat!.model.pitLoss;
+    for (const o of this.cars) {
+      if (o === c || o === target || o.dnf || o.finished || o.inPit || o.status !== 'run' || o.strat?.boxing) continue;
+      const g = this.gapTo(o.idx, c.idx);
+      if (g > loss - STRAT.rejoinGap && g < loss) return true;
+    }
+    return false;
   }
 
   /** The once-a-lap strategy call, before the pit entry: re-plan the stints, and stop or stay out. */
@@ -1727,7 +1748,7 @@ export class Race {
         const a = this.cars[ord[pos - 1]];
         if (a.strat && a.tyre && !a.inPit && !a.dnf && !a.finished && a.status === 'run' && !a.strat.boxing && a.st.dist - c.st.dist < L / 2 && a.tyre.wear >= t.wear - 0.05) {
           const gap = this.gapTo(c.idx, a.idx);
-          if (gap < STRAT.undercutGap && this.undercutGain(c, a, stopNow.stints[1].compound) > gap + 0.3) {
+          if (gap < STRAT.undercutGap && this.undercutGain(c, a, stopNow.stints[1].compound, stopNow.stints[1].push) > gap + 0.3 && !this.rejoinsInTraffic(c, a)) {
             this.callStop(c, `undercut on ${this.name(a.idx)}`, stopNow);
             return;
           }
@@ -1742,7 +1763,7 @@ export class Race {
           if (ps.ahead !== c.idx || !(ps.gapAhead < STRAT.coverGap) || ps.reason === 'puncture') continue;
           const b = this.cars[ps.car];
           if (!b.strat || b.dnf) continue;
-          if (this.undercutGain(b, c, ps.to) > ps.gapAhead) { this.callStop(c, `covers ${this.name(b.idx)}`, stopNow); return; }
+          if (this.undercutGain(b, c, ps.to, b.strat.plan.stints[0]?.push ?? 0) > ps.gapAhead) { this.callStop(c, `covers ${this.name(b.idx)}`, stopNow); return; }
           break;
         }
       }
