@@ -373,6 +373,8 @@ export interface CarStrategy {
   /** Easing off for a hot tyre: set past the window's top + 3 °C, cleared once back inside it (without the gap the driver flipped between pushing and saving every few seconds). */
   hot: boolean;
   stops: number;
+  /** The safety car (or VSC) this car last stopped under (`scKey`): one stop each (tuning pass G-3). */
+  scStop: string;
   /** How the team reads the weather (phase H): see `newStrategy`. */
   wx: { lag: number; rainErr: number; rainShift: number };
   rng: Rng;
@@ -916,7 +918,7 @@ export class Race {
       pitLossSC: g ? lane + stop.mean - base.trackSC : Infinity,
       boxing: '', entryDist: NaN, nextDecision: NaN, stintLap: 0, lastWear: 0, lastLap: -1, rate: -1, factor,
       bias: rng.normal() * 0.25 * (1 - e.driver.consistency),
-      fight: { rival: -1, fight: false, until: 0 }, pushHold: 0, hot: false, stops: 0, rng,
+      fight: { rival: -1, fight: false, until: 0 }, pushHold: 0, hot: false, stops: 0, scStop: '', rng,
       // How the team reads the weather (phase H): it acts on the water it saw `lag` s ago (a
       // cautious team waits to see; a risk-taker reads the trend ahead), and its rain forecast is
       // off by `rainErr` (a share) and `rainShift` s.
@@ -1637,10 +1639,19 @@ export class Race {
   }
 
   /** The team calls the car in at the end of this lap; `plan` is the plan with this stop in it (null: re-plan at the stop). */
+  /** Which safety car or VSC is out ('' for none), to allow one cheap stop under each. */
+  private scKey(): string {
+    if (this.sc?.phase === 'out') return `sc${this.sc.event}`;
+    const v = this.marshals?.vsc;
+    return v ? `vsc${v.since}` : '';
+  }
+
   private callStop(c: RaceCar, reason: string, plan: Plan | null): void {
     const s = c.strat!, g = this.pitGeom!;
     if (s.boxing) return;
     s.boxing = reason;
+    const sc = this.scKey();
+    if (sc) s.scStop = sc;
     s.entryDist = this.nextDistAt(c.st.dist + 1, g.sIn);
     if (plan) {
       s.plan = plan;
@@ -1690,12 +1701,16 @@ export class Race {
     if (!list.length) { this.callStop(c, 'worn', null); return; }
     const best = list[0];
     const stopNow = list.find((p) => p.stints.length > 1 && p.stints[0].laps === 1) ?? null;
-    // Safety car out: a stop now costs less (the field is slow, the lane isn't).
-    if (this.sc?.phase === 'out' || this.marshals?.vsc) {
+    // Safety car out: a stop now costs less (the field is slow, the lane isn't). Once per safety
+    // car, never for less than nothing (the queue closes up: time made in the lane is given back),
+    // and only for a real gain from the tyres (tuning pass G-3: at Yas, the lane costed at -8.8 s,
+    // 13 cars stopped again under the same safety car for new softs on 2% worn ones).
+    const scNow = this.scKey();
+    if (scNow && s.scStop !== scNow) {
       const all = allPlans(s.model, lapsToGo, opts);
-      const cheap = allPlans(s.model, lapsToGo, { ...opts, pitLossNow: s.pitLossSC }).find((p) => p.stints.length > 1 && p.stints[0].laps === 1);
+      const cheap = allPlans(s.model, lapsToGo, { ...opts, pitLossNow: Math.max(0, s.pitLossSC) }).find((p) => p.stints.length > 1 && p.stints[0].laps === 1);
       const stay = all.find((p) => p.stints.length === 1 || p.stints[0].laps > 1);
-      if (cheap && (!stay || cheap.time < stay.time)) { this.callStop(c, this.sc ? 'safety car' : 'VSC', cheap); return; }
+      if (cheap && (!stay || cheap.time < stay.time - STRAT.scGain)) { this.callStop(c, this.sc ? 'safety car' : 'VSC', cheap); return; }
     }
     if (best.stints.length > 1 && best.stints[0].laps === 1 && this.changeNow(c, cur, best.stints[1].compound)) {
       const to = best.stints[1].compound;
