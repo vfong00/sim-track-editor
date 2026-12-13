@@ -74,6 +74,23 @@ export function pushPace(racePace: number, limit: number, p: number): number {
   return p >= 0 ? racePace + (limit - racePace) * PUSH.close[i] : racePace * (1 - PUSH.save[i]);
 }
 
+/**
+ * The most push (of -1, 0, 1) each slick holds at track temperature `trackTemp` without running over
+ * its window: a tyre's steady temperature is the track's plus (TYRE.mid − TYRE.refTrack) times the
+ * work, which rises with push (tuning pass G-2: planned at +1, softs and mediums overheated and the
+ * drivers eased to −1 for ~30% of the race at Yas and ~37% in the MX-5; the hard holds +1). Rain
+ * tyres aren't capped (the water cools them).
+ */
+export function pushMax(trackTemp: number): Partial<Record<Compound, Push>> {
+  const out: Partial<Record<Compound, Push>> = {};
+  for (const c of COMPOUND_NAMES) {
+    let best: Push = -1;
+    for (const p of [0, 1] as Push[]) if (trackTemp + (TYRE.mid - TYRE.refTrack) * PUSH.work[pushIndex(p)] <= COMPOUNDS[c].hi) best = p;
+    out[c] = best;
+  }
+  return out;
+}
+
 /** What the team knows about a car for planning. */
 export interface StrategyModel {
   /** Fresh hard-tyre lap at push 0, clean air (s). */
@@ -86,6 +103,8 @@ export interface StrategyModel {
   pitLoss: number;
   /** Time lost warming a new set on the out-lap (s), by compound. */
   outLap: Record<Compound, number>;
+  /** The most push a compound holds without running over its window (`pushMax`); none: any. */
+  pushMax?: Partial<Record<Compound, Push>>;
 }
 
 export interface Stint { compound: Compound; laps: number; push: Push }
@@ -169,6 +188,7 @@ export function plans(m: StrategyModel, laps: number, o: PlanOptions = {}): Plan
       let pats: Push[][] = [[]];
       for (let k = 0; k < n; k++) pats = pats.flatMap((pt) => pushes.map((p) => [...pt, p]));
       for (const pat of pats) {
+        if (m.pushMax && seq.some((c, k) => pat[k] > (m.pushMax![c] ?? 2))) continue;
         const tabs = seq.map((c, k) => (k === 0 && cur ? stintTimes(m, c, cur.wear, pat[k], laps) : fresh.get(c + pat[k])!));
         const caps = seq.map((c, k) => (k === 0 && cur ? Math.max(1, maxLaps(m, c, cur.wear, pat[k])) : freshMax.get(c + pat[k])!) + (k === n - 1 ? STRAT.flagLaps : 0));
         let extra = 0;

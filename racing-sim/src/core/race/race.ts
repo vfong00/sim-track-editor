@@ -18,7 +18,7 @@ import { ALL_COMPOUNDS, BLANKETS, isRainTyre, type Compound, COMPOUND_NAMES, COM
 import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
 import { Marshals, RED } from './marshal';
 import { Stewards } from './stewards';
-import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
+import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushMax, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
 
 export interface RaceOptions {
   track: Track;
@@ -841,7 +841,9 @@ export class Race {
       c.planTyre = planGrip(g);
       c.planMass = planMass(m);
       this.replans++;
-      this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: c.push });
+      // Stamped with the time after this tick (the step advances t after the tyres): the viewer reads
+      // the log as it stood at a time, and a replan on the tick it stopped at showed a tick early.
+      this.planLog.push({ t: this.t + this.dt, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: c.push });
       this.replan(c);
     }
   }
@@ -908,6 +910,7 @@ export class Race {
       lap: base.lap, sens: base.sens, outLap: base.outLap,
       wear: { soft: base.wear.soft * mul, medium: base.wear.medium * mul, hard: base.wear.hard * mul, inter: base.wear.inter * mul, wet: base.wear.wet * mul },
       pitLoss: g ? lane + stop.mean - base.track : Infinity,
+      pushMax: pushMax(this.tyreOpts!.trackTemp),
     };
     // Its own stream: strategy draws never move the car's racing choices.
     const rng = makeRng(((this.opts.seed >>> 0) * 131 + 0x2545f491 + idx * 104729) >>> 0);
@@ -1974,7 +1977,7 @@ export class Race {
     s.fight = { rival: -1, fight: false, until: 0 };
     c.push = 0;
     c.planTyre = planGrip(tyreGrip(t));
-    this.planLog.push({ t: this.t, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
+    this.planLog.push({ t: this.t + this.dt, car: c.idx, tyre: c.planTyre, mass: c.planMass, push: 0 });
     if (this.wx) this.wetLanes(c);
     this.replan(c);
     this.stratLog.push({ t: this.t, car: c.idx, stints: s.plan.stints.map((x) => ({ ...x })), why: 'stop' });
