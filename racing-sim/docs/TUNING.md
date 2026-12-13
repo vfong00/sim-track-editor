@@ -57,6 +57,10 @@ the stewards give Alvarez 5 s), rear-ends 2 in 32 races, three wide 85% judged f
 decided (Monza s2 3:58, Abreu into the leader Alvarez, still "under investigation" at the flag). Open
 cases are now decided when the race ends: Abreu 5 s, P2 → P7. The director test's two-case replay
 moved again: now MX-5 Laguna s2 (1:16.2 + 1:17.0), and the test searches for one instead of a time.
+**End of F: baselines in `baselines/tuning-f/`** (16 seeds, 2f9d72a). Against F-3's batch: contacts down
+everywhere (Yas long 1.9 → 0.3, safety-car Yas 3.4 → 1.1, GT3 long 2.5 → 0.9, MX-5 Laguna 6.3 → 4.3),
+incidents down most places (Yas long rain 15.8 → 11.8, GT3 drying 15.9 → 12.2); passes level except
+Monza 35 → 39, GT3 Hyperway 15 → 19, MX-5 Hyperway 30 → 23, GT3 Laguna 20 → 15 (F-2's grip).
 
 ## F2: the Epic Hyperway
 
