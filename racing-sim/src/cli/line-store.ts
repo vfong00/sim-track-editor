@@ -1,16 +1,22 @@
 /**
  * Node's line store (core's `useLineStore`): solved racing lines as raw doubles in files under
  * the OS temp dir, one folder per version of the code. The version is a hash of the code that
- * solves lines (the CLI bundle itself, or every file under src/core), so any code change starts a
- * fresh folder and a stored line is always the one the current code would solve. Folders for
+ * solves lines and nothing else (`lineCodeVersion`), so a change to it starts a fresh folder, any
+ * other edit keeps the lines, and a stored line is always the one the current code would solve.
+ * Where it can't be worked out, it is a hash of more: the bundle, or all of src/core. Folders for
  * other versions are removed once they are a day old. Set RACING_SIM_LINE_STORE=off to turn it off.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useLineStore, type LineStore } from '../core/track/linecache';
+import { lineCodeVersion } from './line-code';
+
+/** The line code's version, set in the CLI bundle by scripts/build-cli.mjs. */
+declare const __LINE_CODE__: string | undefined;
 
 const ROOT = join(tmpdir(), 'racing-sim-lines');
 
@@ -57,14 +63,22 @@ export function fileLineStore(version: string): LineStore {
 }
 
 /**
- * Plug the file store into core for the module at `entryUrl`: a bundle (.mjs) is its own version;
- * otherwise the version is the hash of src/core found from it (`coreDir`, relative to the entry).
+ * The line code's version for the module at `entry`: a bundle (.mjs) carries it, or is its own
+ * version if built without it; otherwise it comes from src/core (`coreDir`, relative to the entry).
  */
+export function storeVersion(entry: string, coreDir: string): string {
+  if (entry.endsWith('.mjs')) return typeof __LINE_CODE__ === 'string' ? __LINE_CODE__ : createHash('sha256').update(readFileSync(entry)).digest('hex').slice(0, 16);
+  const core = join(dirname(entry), coreDir);
+  try {
+    // Loaded by name at run time: esbuild can't go into the CLI bundle.
+    return lineCodeVersion(createRequire(entry)('esbuild').buildSync, core);
+  } catch { return treeHash(core); }
+}
+
+/** Plug the file store into core for the module at `entryUrl` (see `storeVersion`). */
 export function installLineStore(entryUrl: string, coreDir = '../core'): void {
   if (process.env.RACING_SIM_LINE_STORE === 'off') return;
   try {
-    const entry = fileURLToPath(entryUrl);
-    const version = entry.endsWith('.mjs') ? createHash('sha256').update(readFileSync(entry)).digest('hex').slice(0, 16) : treeHash(join(dirname(entry), coreDir));
-    useLineStore(fileLineStore(version));
+    useLineStore(fileLineStore(storeVersion(fileURLToPath(entryUrl), coreDir)));
   } catch { /* no store: lines are solved as before */ }
 }

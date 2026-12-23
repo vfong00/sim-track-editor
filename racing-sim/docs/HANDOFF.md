@@ -370,10 +370,12 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   A generated field draws its drivers per seed, so per-driver figures cover only the races each
   driver was in (`DriverSummary.races`); baselines hold per-race numbers and pair by seed.
 - **Speed** (speed pass, 2026-11-29; numbers in its commit). `npm run sim` runs an esbuild
-  bundle of the CLI (not tsx), and `batch` spreads seeds over worker threads (`--jobs N`, default
+  bundle of the CLI (not tsx; `scripts/build-cli.mjs`), and `batch` spreads seeds over worker threads (`--jobs N`, default
   one per core but one; `src/cli/parallel.ts`). Lane plans solve each lane on first use. Solved
   racing lines are kept on disk between processes (`src/cli/line-store.ts`, plugged into core by
-  `useLineStore`; `RACING_SIM_LINE_STORE=off` turns it off). Multi-seed test checks go in files
+  `useLineStore`; `RACING_SIM_LINE_STORE=off` turns it off). The store's version is a hash of only
+  the code that solves lines (`src/core/line-code.ts`, bundled and tree-shaken); a new
+  `storedOffsets` call goes in a function exported there (`tests/line-store.test.ts` checks). Multi-seed test checks go in files
   of their own (`examples-1..4`, `incident-rates-*`): vitest runs files side by side, not the
   tests in a file. For a change meant to be speed only, record `npx tsx scripts/fingerprint.ts
   --save <file>` before and `--check <file>` after: every race must hash the same (it runs
@@ -395,8 +397,9 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
     wet refresh), ~15% sampling envelopes, ~10% racecraft itself; collisions, strategy, the
     stewards and marshals are each under 1%. Tried and dropped (no gain): skipping the solver's
     second round where nothing changed, and effects as numbers instead of objects in the solver.
-  - The first run after any change to core solves its racing lines again (the store's version is
-    the code's hash): ~15 s more for a wet Yas race, a few s dry. Time races on the second run.
+  - The first run after a change to the code that solves racing lines (the solver, the car model,
+    kerbs, the wet reference road), or to a car's numbers, solves its lines again: ~15 s more for a
+    wet Yas race, a few s dry. Time races on the second run. (Until 2026-12-22 any change to core did.)
   - Shared pieces: `Track.wrap` / `node` / `gap` (the lap arithmetic that was written out in
     race, collide, stewards, batch, surface, weather and lanes); racecraft's `brakingIn(s)`,
     `holdZone` and `pinnedToward` for rule 3, rule 3 amended and the sweep hold (two copies of

@@ -303,6 +303,12 @@ export function lineBounds(track: Track, kerbUse = 1): LineBounds {
   return { lo, hi };
 }
 
+/** What of a car its fastest line depends on, for cache keys: not its name, nor how it wears its tyres. */
+export function lineShape(spec: CarSpec): Omit<CarSpec, 'id' | 'tyreWear'> {
+  const { id: _id, tyreWear: _wear, ...shape } = spec;
+  return shape;
+}
+
 /**
  * Lanes around the fastest line for a car spec (driven at full grip, braking as drivers plan to),
  * cached per track, spec and physics. One line per class: a driving style changes how the car is
@@ -313,16 +319,19 @@ const fastCache = new WeakMap<Track, Map<string, LaneSet>>();
 export function fastLanes(track: Track, spec: CarSpec, physics: Partial<PhysicsParams> = {}): LaneSet {
   let byKey = fastCache.get(track);
   if (!byKey) fastCache.set(track, (byKey = new Map()));
-  const { id: _id, ...shape } = spec;
-  const key = JSON.stringify([shape, physics.gripLevel ?? 1, physics.drag ?? true]);
+  const key = JSON.stringify([lineShape(spec), physics.gripLevel ?? 1, physics.drag ?? true]);
   let ls = byKey.get(key);
   if (!ls) {
-    const phys = { ...(physics.gripLevel !== undefined ? { gripLevel: physics.gripLevel } : {}), ...(physics.drag !== undefined ? { drag: physics.drag } : {}) };
-    const model = new CarModel(spec, phys);
-    const d = storedOffsets('fast', track, key, () => fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: surfaceFor(track) }).d);
-    byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, d))));
+    byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, fastOffsets(track, spec, physics, key)))));
   }
   return ls;
+}
+
+/** The offsets of a car's fastest line, from the line store when it has them (`key`: every input but the track). */
+export function fastOffsets(track: Track, spec: CarSpec, physics: Partial<PhysicsParams>, key: string): Float64Array {
+  const phys = { ...(physics.gripLevel !== undefined ? { gripLevel: physics.gripLevel } : {}), ...(physics.drag !== undefined ? { drag: physics.drag } : {}) };
+  const model = new CarModel(spec, phys);
+  return storedOffsets('fast', track, key, () => fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: surfaceFor(track) }).d);
 }
 
 /** Share of the braking a style plans with: BRAKE_USE ± BRAKE_STYLE/2 from early and smooth (0) to late and hard (1). */

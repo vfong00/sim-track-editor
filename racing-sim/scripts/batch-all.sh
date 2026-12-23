@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 [ -n "$SAVE" ] && mkdir -p "$SAVE" && SAVE=$(cd "$SAVE" && pwd)
 SNAP=$(mktemp -d)
 cp -R scenarios baselines "$SNAP"/
-npx esbuild src/cli/sim.ts --bundle --platform=node --format=esm --log-level=warning --outfile="$SNAP/sim.mjs"
+node scripts/build-cli.mjs "$SNAP/sim.mjs"
 if [ -n "$BASE" ]; then LIST=$(cd "$BASE" && ls *.json | sed 's/\.json$//')
 else LIST="f1-constructors-monza f1-constructors-yas gt3-laguna-seca mx5-cup-laguna-seca safety-car-yas"; fi
 # Each batch spreads its seeds over worker threads: the cores shared between the batches.

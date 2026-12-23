@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "sim": "npm run -s build:cli && node --enable-source-maps node_modules/.cache/racing-sim/sim.mjs",
-    "build:cli": "esbuild src/cli/sim.ts --bundle --platform=node --format=esm --sourcemap --log-level=warning --outfile=node_modules/.cache/racing-sim/sim.mjs"
+    "build:cli": "node scripts/build-cli.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

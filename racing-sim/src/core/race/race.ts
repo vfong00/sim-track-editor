@@ -7,15 +7,14 @@ import { makeRng, type Rng } from '../rng';
 import type { Track } from '../track/track';
 import { type CarState, type Controls, newCarState, stepCar } from './car';
 import { type Contact, resolveCollisions } from './collide';
-import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, LINE_BRAKE_USE, lineBounds, RUNOFF, surfaceFor } from './lanes';
-import { fastLine } from '../track/fastline';
-import { storedOffsets } from '../track/linecache';
+import { brakeUseFor, CAR_WIDTH, geometricLine, HIT_LEN, isOffRoad, LanePlans, LaneSet, lineShape, RUNOFF, surfaceFor } from './lanes';
 import { pathFromOffsets } from '../track/line';
 import type { Surface } from '../track/surface';
-import { AQUA, aquaplane, FAMILIES, familyOf, LEVELS, lineForecast, Rain, referenceSurface, roadKinds, ROAD, settled, type TyreFamily, Water, WATER, type WeatherOptions, WET_GRIP, weatherCost, wetSurface } from './weather';
+import { AQUA, aquaplane, FAMILIES, familyOf, LEVELS, lineForecast, Rain, roadKinds, settled, type TyreFamily, Water, WATER, type WeatherOptions, weatherCost, wetSurface } from './weather';
 import { DT } from './lap';
 import { ALL_COMPOUNDS, BLANKETS, isRainTyre, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
+import { wetOffsets } from './wetline';
 import { Marshals, RED } from './marshal';
 import { Stewards } from './stewards';
 import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushMax, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
@@ -1527,16 +1526,11 @@ export class Race {
   private wetLine(base: LaneSet, spec: CarSpec, lv: number): LaneSet {
     let byKey = wetLines.get(base);
     if (!byKey) wetLines.set(base, (byKey = new Map()));
-    const { id: _id, ...shape } = spec;
-    const key = JSON.stringify([shape, lv, this.physics.gripLevel, this.physics.drag]);
+    const key = JSON.stringify([lineShape(spec), lv, this.physics.gripLevel, this.physics.drag]);
     let ls = byKey.get(key);
     if (!ls) {
-      const wx = this.wx!, track = this.track;
-      const f = LEVELS.family[lv], h = LEVELS.ref[lv];
-      const model = new CarModel(spec, { gripLevel: this.physics.gripLevel, drag: this.physics.drag });
-      const inputs = [shape, this.physics.gripLevel, this.physics.drag, h, f, ROAD, WET_GRIP[f]];
-      const d = storedOffsets('wet', track, inputs, () => fastLine(track, lineBounds(track), { model, brakeUse: LINE_BRAKE_USE, surface: referenceSurface(wx.base, wx.kinds, h, f) }).d);
-      byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, d))));
+      const track = this.track;
+      byKey.set(key, (ls = new LaneSet(track, pathFromOffsets(track, wetOffsets(track, spec, this.physics, lv)))));
     }
     return ls;
   }
