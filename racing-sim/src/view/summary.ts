@@ -90,7 +90,7 @@ export function raceSummary(r: Race): RaceSummary {
   const dsqOf = (i: number) => !!r.stewards?.black[i];
   const timeOf = (i: number) => r.cars[i].finishTime + penOf(i);
   const winner = r.cars[order[0]];
-  const lapsOf = (i: number) => r.cars[i].crossTimes.slice(1).map((t, n) => t - r.cars[i].crossTimes[n]);
+  const lapsOf = (i: number) => r.cars[i].crossTimes.slice(1).map((t, n) => (r.timed(r.cars[i].crossTimes[n], t) ? t - r.cars[i].crossTimes[n] : Infinity));
   // Fastest lap per class: time, by whom, on which lap.
   const fast = new Map<string, { t: number; i: number; lap: number }>();
   r.cars.forEach((c, i) => {

@@ -44,10 +44,11 @@ export class RaceAt {
     return n - 1;
   }
 
+  /** Car i's lap times so far; Infinity for a lap a red flag cut. */
   lapTimes(i: number): number[] {
     const ct = this.r.cars[i].crossTimes;
     const out: number[] = [];
-    for (let n = 1; n < ct.length && ct[n] <= this.t; n++) out.push(ct[n] - ct[n - 1]);
+    for (let n = 1; n < ct.length && ct[n] <= this.t; n++) out.push(this.r.timed(ct[n - 1], ct[n]) ? ct[n] - ct[n - 1] : Infinity);
     return out;
   }
 

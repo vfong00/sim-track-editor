@@ -297,7 +297,8 @@ export function lapTrend(r: Race): number {
     if (c.dnf || l.length < 6) continue;
     // The two quickest of each three, so a lap behind the safety car or an off doesn't count.
     const two = (xs: number[]) => { const q = [...xs].sort((a, b) => a - b); return (q[0] + q[1]) / 2; };
-    d.push(two(l.slice(-3)) - two(l.slice(1, 4)));
+    const trend = two(l.slice(-3)) - two(l.slice(1, 4));
+    if (Number.isFinite(trend)) d.push(trend); // not when a red flag cut two of the three
   }
   // 0 with no car six laps in (NaN would break the baselines' JSON and paired comparisons).
   return d.length ? d.reduce((a, b) => a + b, 0) / d.length : 0;

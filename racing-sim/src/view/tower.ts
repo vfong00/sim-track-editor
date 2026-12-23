@@ -52,7 +52,7 @@ export function towerCell(at: RaceAt, order: number[], p: number, mode: TowerMod
   const laps = at.lapTimes(i);
   if (!laps.length) return { text: '–', purple: false };
   const t = mode === 'last' ? laps[laps.length - 1] : Math.min(...laps);
-  return { text: fmtTime(t), purple: t === fastest.get(classOf(at.r.cars[i].entrant)) };
+  return { text: fmtTime(t), purple: t < Infinity && t === fastest.get(classOf(at.r.cars[i].entrant)) };
 }
 
 /**
@@ -116,19 +116,20 @@ export function sectorCell(b: SectorBoard, i: number): SectorCell {
 
 /**
  * Car i's time against its best lap at the same point of the lap (s; negative = ahead of it), at
- * the last checkpoint it passed. NaN without a finished lap or before the start line.
+ * the last checkpoint it passed. NaN without a timed lap, before the start line or on a lap a red flag cut.
  */
 export function deltaToBest(at: RaceAt, i: number): number {
   const r = at.r;
   const L = r.track.length;
   const laps = at.lapTimes(i);
   const n = at.crossings(i);
-  if (!laps.length || n < 0 || at.finished(i)) return NaN;
+  if (n < 0 || at.finished(i) || !(Math.min(...laps) < Infinity)) return NaN;
   const best = laps.indexOf(Math.min(...laps));
   const dist = at.dist(i);
   const x = dist - n * L;
   if (x < 0 || x >= L) return NaN;
   const ct = r.cars[i].crossTimes;
+  if (!r.timed(ct[n], at.t)) return NaN;
   const now = r.timeAt(i, dist) - ct[n];
   const then = r.timeAt(i, best * L + x) - ct[best];
   return now - then;

@@ -12,7 +12,7 @@ export const SECTORS = 3;
 
 /**
  * Car i's sector times, lap by lap (lap 1 first, from the start line), each [S1, S2, S3]: NaN for
- * a sector not finished by time `until`. Laps it hasn't started by then are left out.
+ * a sector not finished by time `until`, or cut by a red flag. Laps it hasn't started by then are left out.
  */
 export function sectorTimes(r: Race, i: number, until = Infinity): number[][] {
   const L = r.track.length;
@@ -29,7 +29,7 @@ export function sectorTimes(r: Race, i: number, until = Infinity): number[][] {
     let prev = t0;
     for (let k = 0; k < SECTORS; k++) {
       const t = when(lap, k);
-      row.push(t <= until ? t - prev : NaN);
+      row.push(t <= until && r.timed(prev, t) ? t - prev : NaN);
       prev = t;
     }
     out.push(row);

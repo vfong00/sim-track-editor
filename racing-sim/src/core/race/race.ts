@@ -15,7 +15,7 @@ import { DT } from './lap';
 import { ALL_COMPOUNDS, BLANKETS, isRainTyre, type Compound, COMPOUND_NAMES, COMPOUNDS, compoundOf, engineWork, FUEL, fuelMass, PUNCTURE, punctureRisk, STYLE_WORK, stepTyres, styleWork, TYRE, tyreCalibration, type TyreCalibration, tyreGrip, type TyreState, tyreWork } from './tyres';
 import { boxAt, capAt, laneCaps, PIT, pitGeometry, type PitGeometry, pitLimit, pitS } from './pit';
 import { wetOffsets } from './wetline';
-import { Marshals, RED } from './marshal';
+import { Marshals, RED, VSC } from './marshal';
 import { Stewards } from './stewards';
 import { gripSensitivity, lapAt, laneTime, outLapLoss, pickPlan, type Plan, type PlanOptions, plans as allPlans, type Push, PUSH, pushIndex, pushMax, pushPace, STOP, stopFor, STRAT, type StrategyModel, trackTime } from './strategy';
 
@@ -248,6 +248,7 @@ export interface RaceCar {
   rng: Rng;
   /** Highest line crossing seen (0 = crossed the start line, k = completed k laps). */
   crossings: number;
+  /** Lap times (s), lap 1 first; Infinity for a lap a red flag cut (`Race.timed`): it has no time. */
   lapTimes: number[];
   /** Clean-air lap of the car as it started (its class's pace): who is a class quicker (tuning pass H-5). */
   classLap: number;
@@ -594,6 +595,8 @@ export class Race {
   readonly contactClosing = new Map<number, number>();
   /** Red flags so far (restarts from the grid). */
   restarts = 0;
+  /** When each red flag was out: from the flag to the restart (`Infinity` while it is out). */
+  readonly reds: { from: number; to: number }[] = [];
   /** Weather time ahead of the race clock (s): the red flag's suspension isn't simulated but the weather goes on. */
   private wxOffset = 0;
   /** Grid slot spacing (m). */
@@ -1121,6 +1124,25 @@ export class Race {
   }
 
   /**
+   * Speed limit for car c under the red flag (tuning pass I-4): hold station behind the car ahead on
+   * the road, no closer than RED.gap, easing back at RED.back when it already is. It brakes no harder
+   * than the flag slows everyone (VSC.slew): at 1.5 × that, cars ran into the one ahead in standing
+   * water (Silverstone storm s1). A car stopped, crawling or off the road is one to drive round.
+   */
+  private stationSpeed(c: RaceCar): number {
+    const L = this.track.length;
+    let gap = Infinity, vAhead = 0;
+    for (const o of this.cars) {
+      if (o === c || o.dnf || o.finished || o.inPit || o.status !== 'run' || o.offEvent >= 0 || o.st.v < 5) continue;
+      const g = (((o.st.s - c.st.s) % L) + L) % L;
+      if (g > 0 && g < L / 2 && g < gap) { gap = g; vAhead = o.st.v; }
+    }
+    if (gap === Infinity) return Infinity;
+    const v = gap >= RED.gap ? Math.sqrt(vAhead * vAhead + 2 * SAFETY_CAR.brake * (gap - RED.gap)) : Math.max(0, vAhead - RED.back);
+    return Math.max(v, c.st.v - VSC.slew * this.dt);
+  }
+
+  /**
    * Restarts follow the start (phase D): after a rolling start the field forms up two wide on the
    * safety car's last lap and keeps its side to the first braking zone after the green, as at the
    * start; after a standing start it restarts single file (F1).
@@ -1212,6 +1234,7 @@ export class Race {
       const owes = this.stewards && !c.finished ? this.stewards.yieldTo(c) : -1;
       const ctl = this.controls(i, this.neighbours(i, envs), (lim?.neutral ?? false) || owes >= 0);
       if (lim && lim.vCap < ctl.vTarget) ctl.vTarget = lim.vCap;
+      if (M?.red && !c.finished) ctl.vTarget = Math.min(ctl.vTarget, this.stationSpeed(c));
       if (owes >= 0) ctl.vTarget = Math.min(ctl.vTarget, GIVE_BACK * c.plans.envelope(c.st.s, c.st.delta));
       if (this.sc && !c.finished) {
         ctl.vTarget = Math.min(ctl.vTarget, this.queueSpeed(c));
@@ -1616,7 +1639,7 @@ export class Race {
   /** A car on another tyre family did its last lap quicker than this car's by a clear margin. */
   private shownTheWay(c: RaceCar): boolean {
     const mine = c.lapTimes[c.lapTimes.length - 1], fam = familyOf(c.tyre?.compound);
-    if (!(mine > 0)) return false;
+    if (!(mine > 0 && mine < Infinity)) return false;
     return this.cars.some((o) => o !== c && !o.dnf && !o.inPit && familyOf(o.tyre?.compound) !== fam && (o.lapTimes[o.lapTimes.length - 1] ?? Infinity) < mine - 1.5 && o.crossings >= c.crossings - 1);
   }
 
@@ -2240,6 +2263,8 @@ export class Race {
         if (Math.abs(diff) < HIT_LEN) continue;
         const ahead = diff >= 0 ? a : b;
         if (rec.ahead !== ahead) { rec.ahead = ahead; rec.since = this.t; }
+        // Under the red flag only a pass made before it counts: the restart takes the order at the red.
+        if (this.marshals?.red && rec.since >= this.marshals.red.since) continue;
         if (rec.ahead !== rec.confirmed && this.t - rec.since >= 1.5) {
           rec.confirmed = rec.ahead;
           const passer = rec.ahead, passed = passer === a ? b : a;
@@ -2309,6 +2334,11 @@ export class Race {
     return this.cars[i].entrant.driver.name;
   }
 
+  /** Whether a lap or sector from t0 to t1 has a time: no red flag was out during it (tuning pass I-5). */
+  timed(t0: number, t1: number): boolean {
+    return !this.reds.some((x) => t0 < x.to && t1 > x.from);
+  }
+
   private timing(c: RaceCar, prevDist: number): void {
     if (c.dnf) return;
     const L = this.track.length;
@@ -2321,7 +2351,7 @@ export class Race {
     if (dist >= 0 && k > c.crossings) {
       const tc = at(k * L);
       if (k >= 1 && !c.finished) {
-        c.lapTimes.push(tc - c.lastCross);
+        c.lapTimes.push(this.timed(c.lastCross, tc) ? tc - c.lastCross : Infinity);
         if (k >= this.laps || this.leaderFinished) {
           c.finished = true;
           c.finishTime = tc;
@@ -2458,7 +2488,8 @@ export class Race {
     const M = this.marshals!, L = this.track.length;
     this.restarts++;
     for (const c of this.cars) if (c.pit) this.exitPit(c);
-    const ord = this.order().filter((i) => !this.cars[i].dnf && !this.cars[i].finished);
+    // The order when the red came out, whatever happened in the crawl after it.
+    const ord = M.red!.order.filter((i) => !this.cars[i].dnf && !this.cars[i].finished);
     for (const c of this.cars) {
       if (c.status === 'out' && !c.cleared) {
         c.cleared = true;
@@ -2476,7 +2507,7 @@ export class Race {
     }
     const lead = ord[0];
     if (lead === undefined) { M.restarted(); return; }
-    const leaderDist = this.cars[lead].st.dist;
+    const leaderDist = Math.max(...ord.map((i) => this.cars[i].st.dist));
     const lap = Math.floor(leaderDist / L) + 1;
     const deficit = (c: RaceCar) => Math.max(0, Math.floor((leaderDist - c.st.dist) / L + 1e-9));
     if (lap >= this.laps || suspended >= RED.maxSuspend) {
@@ -2516,7 +2547,7 @@ export class Race {
       for (let q = c.cp.length; CP_BASE + q * CP <= dist; q++) c.cp.push(this.t);
       const kk = Math.floor(dist / L);
       if (dist >= 0 && kk > c.crossings) {
-        c.lapTimes.push(this.t - c.lastCross);
+        c.lapTimes.push(Infinity);
         c.crossings = kk;
         c.lastCross = this.t;
         c.crossTimes.push(this.t);

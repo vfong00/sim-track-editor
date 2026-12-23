@@ -6,7 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loadScenario, Race, type Scenario, validateScenario } from '../src/core';
+import { FLAGS, loadScenario, Race, sectorTimes, type Scenario, validateScenario } from '../src/core';
+import { RaceAt } from '../src/view/at';
 
 const read = (name: string) => JSON.parse(readFileSync(fileURLToPath(new URL(`../scenarios/${name}.json`, import.meta.url)), 'utf8')) as Scenario;
 const YAS = read('f1-constructors-yas');
@@ -34,6 +35,43 @@ describe('phase I: marshalling and stewards [slow]', () => {
     // The restart: lights out again after the red.
     expect(r.events.some((e) => e.type === 'start' && e.t > red!.t)).toBe(true);
     expect(r.marshals!.counts.red).toBe(1);
+  }, 120_000);
+
+  it('three cars out one after another: one call, the red flag, about 5 s after the first (tuning pass I-3, I-4, I-5)', () => {
+    const r = mk(YAS, 1, 5);
+    const T0 = 150, ids: number[] = [];
+    let atRed: number[] = [], atRestart: number[] = [];
+    while (!r.finished && r.t < 3600) {
+      r.step();
+      if (!ids.length && r.t > T0) ids.push(...r.order().slice(5, 8));
+      if (ids.length && r.t < T0 + 5) ids.forEach((i, k) => { if (r.t > T0 + 1.5 * k && r.cars[i].status !== 'crash' && !r.cars[i].dnf) r.crash(i); });
+      if (r.marshals!.red && !atRed.length) atRed = r.order();
+      if (r.restarts === 1 && !atRestart.length) atRestart = r.order();
+    }
+    // I-3: no VSC or safety car on the way to the red.
+    const calls = r.events.filter((e) => e.t > T0 && e.t < T0 + 30 && (/^(Red flag|Virtual safety car)/.test(e.text) || /^Safety car/.test(e.text)));
+    expect(calls.map((e) => e.text.split(':')[0])).toEqual(['Red flag']);
+    expect(calls[0].t - T0).toBeGreaterThan(FLAGS.decide);
+    expect(calls[0].t - T0).toBeLessThan(15);
+    // I-4: no passes in the crawl, and the restart takes the order at the red.
+    const { from, to } = r.reds[0];
+    expect(to).toBeGreaterThan(from);
+    expect(r.events.filter((e) => e.type === 'pass' && e.t > from + 1.5 && e.t <= to)).toEqual([]);
+    const alive = (o: number[]) => o.filter((i) => !r.cars[i].dnf);
+    expect(alive(atRestart)).toEqual(alive(atRed));
+    // I-5: the lap the red cut has no time, in the race, the viewer or the sectors; the others do.
+    const end = new RaceAt(r, r.t);
+    let cut = 0;
+    r.cars.forEach((c, i) => {
+      if (c.dnf) return;
+      expect(c.lapTimes.length).toBe(c.finishLaps);
+      c.lapTimes.forEach((t, n) => {
+        const hit = c.crossTimes[n] < to && c.crossTimes[n + 1] > from;
+        if (hit) { cut++; expect(t).toBe(Infinity); expect(sectorTimes(r, i)[n].some(Number.isNaN)).toBe(true); } else expect(t).toBeGreaterThan(60);
+      });
+      expect(end.lapTimes(i).map(Number.isFinite)).toEqual(c.lapTimes.map(Number.isFinite));
+    });
+    expect(cut).toBeGreaterThan(0);
   }, 120_000);
 
   it('a crash brings out a yellow in its sector', () => {

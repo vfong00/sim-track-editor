@@ -37,6 +37,12 @@ export const FLAGS = {
   look: 300,
   /** Shortest marshal sector (m). */
   sectorMin: 150,
+  /**
+   * Race control waits this long (s) from when an incident first asks for a VSC, a safety car or a
+   * red flag, then makes one call, the highest it needs by then (tuning pass I-3: they came out
+   * within 3 s of each other). With `show`, about 5 s after the incident; the yellows are out meanwhile.
+   */
+  decide: 4,
   /** Beyond the road edge (m) that still counts as at the edge (marshals on the verge: double yellow). */
   edge: 2,
 };
@@ -50,9 +56,11 @@ export const VSC = { pace: 0.62, slew: 4, min: 20, warn: 10, spinCars: 3 };
  * more than `water` mm on average for `waterFor` s (heavy rain settles at about 2.8 mm on the
  * line; the field's tyres keep the line itself shallower, so it's judged over the road). The
  * suspension runs the weather on in WATER.step steps until the rain is back to `rainCap` and the
- * road under `restartWater` mm (at most `maxSuspend` s, else the race ends at the red).
+ * road under `restartWater` mm (at most `maxSuspend` s, else the race ends at the red). In the crawl
+ * a car holds station: no closer than `gap` m behind the car ahead (centre to centre), and `back` m/s
+ * slower than it when it is.
  */
-export const RED = { crawl: 0.4, stop: 8, maxWait: 40, outCars: 3, water: 3, waterFor: 60, rainCap: 1, restartWater: 2.5, maxSuspend: 1800 };
+export const RED = { crawl: 0.4, stop: 8, maxWait: 40, outCars: 3, water: 3, waterFor: 60, rainCap: 1, restartWater: 2.5, maxSuspend: 1800, gap: 9, back: 1.5 };
 
 /**
  * Debris (the user's idea): a contact closing faster than `contact` m/s leaves 1 + one per `per`
@@ -116,6 +124,8 @@ export interface FlagLimit {
 interface RedState {
   since: number;
   why: string;
+  /** The order when it came out: the restart's grid (tuning pass I-4). */
+  order: number[];
 }
 
 export class Marshals {
@@ -139,6 +149,8 @@ export class Marshals {
   private readonly raw: Uint8Array;
   private readonly rng: Rng;
   private wetSince = NaN;
+  /** Since when race control has needed a higher call than what is out (NaN = it doesn't). */
+  private needSince = NaN;
   private mode: FlagMode = 'green';
 
   constructor(private readonly r: Race, seed: number) {
@@ -258,32 +270,43 @@ export class Marshals {
     const waterRed = !Number.isNaN(this.wetSince) && t - this.wetSince >= RED.waterFor;
     const lapsLeft = r.laps - r.leaderLap;
     if (!r.leaderFinished) {
-      if (cluster >= RED.outCars || waterRed) {
+      // One call, FLAGS.decide s after something first asks for more than what is out (the water has
+      // had RED.waterFor already).
+      const scWhy = outOnRoad > 0 ? 'a car stopped on the track' : cluster >= 2 ? `${cluster} cars out` : '';
+      const vscWhy = outEdge > 0 ? 'a car stopped at the edge of the track' : spinMax >= VSC.spinCars ? `${spinMax} cars spinning at ${this.sectorName([...spinIn.entries()].find(([, v]) => v === spinMax)![0])}` : debrisMax >= DEBRIS.vsc ? 'debris on the track' : '';
+      const redNow = cluster >= RED.outCars;
+      const need = redNow ? 3 : scWhy ? 2 : vscWhy ? 1 : 0, out = r.sc ? 2 : this.vsc ? 1 : 0;
+      if (need <= out) this.needSince = NaN;
+      else if (Number.isNaN(this.needSince)) this.needSince = t;
+      const decide = need > out && t - this.needSince >= FLAGS.decide;
+      if (decide) this.needSince = NaN;
+      if ((redNow && decide) || waterRed) {
         this.callRed(waterRed ? 'standing water, the cars can\'t race' : `${cluster} cars out, the track is blocked`);
         return;
       }
-      const scWhy = outOnRoad > 0 ? 'a car stopped on the track' : cluster >= 2 ? `${cluster} cars out` : '';
-      if (scWhy) {
+      if (scWhy && (r.sc || decide)) {
         if (!r.sc) {
           if (this.vsc) this.endVsc(false);
           this.counts.sc++;
           r.deploySafetyCar(2, scWhy);
         } else if (r.sc.phase === 'out') r.sc.endLap = Math.max(r.sc.endLap, r.leaderLap + 2);
       } else if (!r.sc && lapsLeft >= 0) {
-        const vscWhy = outEdge > 0 ? 'a car stopped at the edge of the track' : spinMax >= VSC.spinCars ? `${spinMax} cars spinning at ${this.sectorName([...spinIn.entries()].find(([, v]) => v === spinMax)![0])}` : debrisMax >= DEBRIS.vsc ? 'debris on the track' : '';
-        if (vscWhy && !this.vsc) {
+        if (vscWhy && !this.vsc && decide) {
           this.vsc = { since: t, endAt: NaN };
           this.counts.vsc++;
           r.emit('flag', [], `Virtual safety car: ${vscWhy}`);
         } else if (this.vsc) {
-          if (vscWhy) this.vsc.endAt = NaN;
+          if (need > 0) this.vsc.endAt = NaN;
           else if (Number.isNaN(this.vsc.endAt) && t - this.vsc.since >= VSC.min) {
             this.vsc.endAt = t + VSC.warn;
             r.emit('flag', [], 'VSC ending');
           } else if (t >= this.vsc.endAt) this.endVsc(true);
         }
       }
-    } else if (this.vsc) this.endVsc(true);
+    } else {
+      this.needSince = NaN;
+      if (this.vsc) this.endVsc(true);
+    }
     const mode: FlagMode = r.sc ? 'sc' : this.vsc ? 'vsc' : 'green';
     if (mode !== this.mode) { this.mode = mode; changed = true; }
     if (changed) this.log.push({ t, levels: Uint8Array.from(this.level), mode });
@@ -302,7 +325,9 @@ export class Marshals {
 
   private callRed(why: string): void {
     const r = this.r;
-    this.red = { since: r.t, why };
+    this.red = { since: r.t, why, order: r.order() };
+    this.needSince = NaN;
+    r.reds.push({ from: r.t, to: Infinity });
     this.counts.red++;
     if (this.vsc) this.vsc = null;
     r.sc = null;
@@ -322,6 +347,7 @@ export class Marshals {
   restarted(): void {
     const r = this.r;
     this.red = null;
+    r.reds[r.reds.length - 1].to = r.t;
     this.level.fill(0);
     this.shownAt.fill(NaN);
     this.since.fill(NaN);
