@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "F1 constructors at Monza",
-  "description": "The same ten F1 teams as at Yas, about 1.5 s a lap apart at the limit. Monza is long straights and slow chicanes, so low drag pays: Helix and Saltire close right up, and Ferro's weak engine drops it to the back with Ember. Each team below, fastest first, with its gap to Meridian per lap.\n- Meridian (Abreu, Alvarez): best overall: never the best in any one part of the lap, never far off it. The benchmark.\n- Aurora (Dlamini, Bianchi): the most downforce: best in fast corners, second-best brakes, 5 km/h down on top speed. +0.18 s.\n- Helix (Kowalski, Hughes): the lowest drag (348 km/h), loses time braking and in the corners. +0.50 s.\n- Saltire (Petrov, Nakamura): low drag (346 km/h) and the least grip in the midfield. +0.61 s.\n- Brightwater (Laurent, Jovanovic): the strongest engine: quickest out of slow corners and down the straights, weaker in the braking zones. +0.63 s.\n- Kestrel (Chen, Fontaine): the most mechanical grip: best in slow corners, good brakes, slow on the straights. +0.66 s.\n- Corsair (Eriksen, Ito): the best brakes, ordinary everywhere else. +0.69 s.\n- Lumen (Olsen, Murphy): no strength and no weakness, a step down everywhere. +0.95 s.\n- Ember (Schmidt, Reyes): the least downforce and grip in the field, an average engine. +1.46 s.\n- Ferro (Quinn, Garcia): strong brakes and grip but the weakest engine (336 km/h). +1.48 s.\nBetter drivers mostly at the better teams, not strictly. Qualifying sets the grid; ten laps.",
+  "description": "The same ten F1 teams as at Yas, about 1.5 s a lap apart at the limit. Monza is long straights and slow chicanes, so low drag pays: Helix and Saltire close right up, and Ferro's weak engine drops it to the back with Ember. Each team below, fastest first, with its gap to Meridian per lap.\n- Meridian (Abreu, Alvarez): best overall: never the best in any one part of the lap, never far off it. The benchmark.\n- Aurora (Dlamini, Bianchi): the most downforce: best in fast corners, second-best brakes, 5 km/h down on top speed. +0.18 s.\n- Helix (Kowalski, Hughes): the lowest drag (348 km/h), loses time braking and in the corners. +0.50 s.\n- Saltire (Petrov, Nakamura): low drag (346 km/h) and the least grip in the midfield. +0.61 s.\n- Brightwater (Laurent, Jovanovic): the strongest engine: quickest out of slow corners and down the straights, weaker in the braking zones. +0.63 s.\n- Kestrel (Chen, Fontaine): the most mechanical grip: best in slow corners, good brakes, slow on the straights. +0.66 s.\n- Corsair (Eriksen, Ito): the best brakes, ordinary everywhere else. +0.69 s.\n- Lumen (Olsen, Murphy): no strength and no weakness, a step down everywhere. +0.95 s.\n- Ember (Schmidt, Reyes): the least downforce and grip in the field, an average engine. +1.46 s.\n- Ferro (Quinn, Garcia): strong brakes and grip but the weakest engine (336 km/h). +1.48 s.\nTyre wear, the car's own: Lumen -15%, Aurora and Kestrel -10%, Meridian and Ferro -5%, Saltire +8%, Brightwater +10%, Helix +12%, Ember +15%.\nBetter drivers mostly at the better teams, not strictly. Qualifying sets the grid; ten laps.",
   "seed": 1,
   "track": { "type": "map", "name": "monza" },
   "race": {
@@ -12,6 +12,7 @@
   "cars": [
     {
       "id": "meridian",
+      "tyreWear": 0.95,
       "preset": "f1",
       "grip": 2.12,
       "downforce": 0.00088,
@@ -20,6 +21,7 @@
     },
     {
       "id": "aurora",
+      "tyreWear": 0.9,
       "preset": "f1",
       "grip": 2.1,
       "downforce": 0.00093,
@@ -27,6 +29,7 @@
     },
     {
       "id": "kestrel",
+      "tyreWear": 0.9,
       "preset": "f1",
       "grip": 2.19,
       "downforce": 0.00084,
@@ -42,6 +45,7 @@
     },
     {
       "id": "helix",
+      "tyreWear": 1.12,
       "preset": "f1",
       "grip": 2.09,
       "downforce": 0.00081,
@@ -50,6 +54,7 @@
     },
     {
       "id": "brightwater",
+      "tyreWear": 1.1,
       "preset": "f1",
       "grip": 2.09,
       "downforce": 0.00083,
@@ -58,6 +63,7 @@
     },
     {
       "id": "lumen",
+      "tyreWear": 0.85,
       "preset": "f1",
       "grip": 2.1,
       "downforce": 0.00085,
@@ -66,6 +72,7 @@
     },
     {
       "id": "saltire",
+      "tyreWear": 1.08,
       "preset": "f1",
       "grip": 2.07,
       "downforce": 0.00083,
@@ -73,6 +80,7 @@
     },
     {
       "id": "ferro",
+      "tyreWear": 0.95,
       "preset": "f1",
       "grip": 2.12,
       "downforce": 0.00085,
@@ -82,6 +90,7 @@
     },
     {
       "id": "ember",
+      "tyreWear": 1.15,
       "preset": "f1",
       "grip": 2.08,
       "downforce": 0.00081,

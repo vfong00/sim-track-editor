@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "F1 constructors at Yas Marina, 35 laps",
-  "description": "The Yas constructors race over 35 laps (about 55 minutes), with pit stops: each team picks its stops and compounds and must use two compounds; drivers push or save their tyres within the plan. Teams, drivers and cars as in the ten-lap race. Phase G; seed 1.",
+  "description": "The Yas constructors race over 35 laps (about 55 minutes), with pit stops: each team picks its stops and compounds and must use two compounds; drivers push or save their tyres within the plan. Teams, drivers and cars as in the ten-lap race. Phase G; seed 1.\nTyre wear, the car's own: Lumen -15%, Aurora and Kestrel -10%, Meridian and Ferro -5%, Saltire +8%, Brightwater +10%, Helix +12%, Ember +15%.",
   "seed": 1,
   "track": { "type": "map", "name": "yas" },
   "race": {
@@ -11,16 +11,16 @@
     "incidentRate": 0.5
   },
   "cars": [
-    {"id": "meridian", "preset": "f1", "grip": 2.12, "downforce": 0.00088, "topSpeed": 96.5, "accel": 14.3},
-    {"id": "aurora", "preset": "f1", "grip": 2.1, "downforce": 0.00093, "topSpeed": 95.0},
-    {"id": "kestrel", "preset": "f1", "grip": 2.19, "downforce": 0.00084, "topSpeed": 95.6},
+    {"id": "meridian", "preset": "f1", "grip": 2.12, "downforce": 0.00088, "topSpeed": 96.5, "accel": 14.3, "tyreWear": 0.95},
+    {"id": "aurora", "preset": "f1", "grip": 2.1, "downforce": 0.00093, "topSpeed": 95.0, "tyreWear": 0.9},
+    {"id": "kestrel", "preset": "f1", "grip": 2.19, "downforce": 0.00084, "topSpeed": 95.6, "tyreWear": 0.9},
     {"id": "corsair", "preset": "f1", "grip": 2.1, "downforce": 0.00085, "topSpeed": 96.0, "brake": 1.12},
-    {"id": "helix", "preset": "f1", "grip": 2.09, "downforce": 0.00081, "topSpeed": 98.5, "accel": 14.1},
-    {"id": "brightwater", "preset": "f1", "grip": 2.09, "downforce": 0.00083, "topSpeed": 95.6, "accel": 15.0},
-    {"id": "lumen", "preset": "f1", "grip": 2.1, "downforce": 0.00085, "topSpeed": 96.0, "accel": 13.9},
-    {"id": "saltire", "preset": "f1", "grip": 2.07, "downforce": 0.00083, "topSpeed": 98.0},
-    {"id": "ferro", "preset": "f1", "grip": 2.12, "downforce": 0.00085, "topSpeed": 95.0, "accel": 13.4, "brake": 1.05},
-    {"id": "ember", "preset": "f1", "grip": 2.08, "downforce": 0.00081, "topSpeed": 96.5, "accel": 13.8}
+    {"id": "helix", "preset": "f1", "grip": 2.09, "downforce": 0.00081, "topSpeed": 98.5, "accel": 14.1, "tyreWear": 1.12},
+    {"id": "brightwater", "preset": "f1", "grip": 2.09, "downforce": 0.00083, "topSpeed": 95.6, "accel": 15.0, "tyreWear": 1.1},
+    {"id": "lumen", "preset": "f1", "grip": 2.1, "downforce": 0.00085, "topSpeed": 96.0, "accel": 13.9, "tyreWear": 0.85},
+    {"id": "saltire", "preset": "f1", "grip": 2.07, "downforce": 0.00083, "topSpeed": 98.0, "tyreWear": 1.08},
+    {"id": "ferro", "preset": "f1", "grip": 2.12, "downforce": 0.00085, "topSpeed": 95.0, "accel": 13.4, "brake": 1.05, "tyreWear": 0.95},
+    {"id": "ember", "preset": "f1", "grip": 2.08, "downforce": 0.00081, "topSpeed": 96.5, "accel": 13.8, "tyreWear": 1.15}
   ],
   "drivers": [
     {"name": "Abreu", "car": "meridian", "color": "#3a86ff"},

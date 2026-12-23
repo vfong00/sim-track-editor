@@ -46,6 +46,8 @@ export interface CarEntry {
   brake?: number;
   /** Extra grip per (m/s)² from downforce, in g; default 0 (or the preset's). */
   downforce?: number;
+  /** How hard the car is on its tyres: a multiplier on its wear (0.5–2); default 1. */
+  tyreWear?: number;
 }
 
 /** Internal ratings, for when the simple three are not enough. Any given here win. */
@@ -299,6 +301,7 @@ export const RANGES = {
   accel: [2, 30],
   grip: [0.3, 3],
   brake: [0.3, 2],
+  carTyreWear: [0.5, 2],
   downforce: [0, 0.002],
   rating: [0, 1],
   pace: [0.8, 1],
@@ -408,13 +411,14 @@ export function validateScenario(x: unknown): ScenarioError[] {
   if (array(v, 'cars', x.cars, 1, MAX_CARS)) {
     (x.cars as unknown[]).forEach((c, i) => {
       const p = `cars[${i}]`;
-      if (!object(v, p, c, ['id'], ['preset', 'topSpeed', 'accel', 'grip', 'brake', 'downforce'])) return;
+      if (!object(v, p, c, ['id'], ['preset', 'topSpeed', 'accel', 'grip', 'brake', 'downforce', 'tyreWear'])) return;
       if (c.preset !== undefined) oneOf(v, `${p}.preset`, c.preset, CAR_PRESET_IDS);
       if (str(v, `${p}.id`, c.id, { max: 40 })) {
         if (carIds.has(c.id as string)) err(v, `${p}.id`, `"${c.id}" is used by another car`);
         carIds.add(c.id as string);
       }
       for (const k of ['topSpeed', 'accel', 'grip', 'brake', 'downforce'] as const) num(v, `${p}.${k}`, c[k], RANGES[k][0], RANGES[k][1], { optional: true });
+      num(v, `${p}.tyreWear`, c.tyreWear, RANGES.carTyreWear[0], RANGES.carTyreWear[1], { optional: true });
     });
   } else if (x.cars === undefined) { /* reported as required */ }
 

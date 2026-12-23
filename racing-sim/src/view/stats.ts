@@ -96,7 +96,14 @@ const TRAITS: { of: (c: CarSpec) => number; best: string; good: string; bad: str
   { of: (c) => c.grip + (c.downforce ?? 0) * 55.6 * 55.6, best: 'the best in the corners', good: 'strong in the corners', bad: 'weak in the corners', worst: 'the weakest in the corners' },
   { of: (c) => c.accel, best: 'the quickest out of corners', good: 'quick out of corners', bad: 'slow out of corners', worst: 'the slowest out of corners' },
   { of: (c) => c.brake, best: 'the latest on the brakes', good: 'strong on the brakes', bad: 'early on the brakes', worst: 'the earliest on the brakes' },
+  // Tyre wear (tuning pass, G-5): less is better.
+  { of: (c) => -(c.tyreWear ?? 1), best: 'the kindest to its tyres', good: 'kind to its tyres', bad: 'hard on its tyres', worst: 'the hardest on its tyres' },
 ];
+
+const CAR_KEYS = ['topSpeed', 'accel', 'grip', 'brake', 'downforce'] as const;
+/** Whether two cars' numbers are the same (tyre wear left out is 1). */
+const sameNumbers = (a: Partial<CarSpec>, b: Partial<CarSpec>) =>
+  CAR_KEYS.every((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < 1e-9) && Math.abs((a.tyreWear ?? 1) - (b.tyreWear ?? 1)) < 1e-9;
 
 /**
  * "an F1 car" for a stock preset (or "the standard car"). A car changed from its preset (or a
@@ -104,8 +111,7 @@ const TRAITS: { of: (c: CarSpec) => number; best: string; good: string; bad: str
  * "an F1 car that's the quickest on the straights, weak in the corners", or "an all-round F1 car".
  */
 export function carPhrase(c: CarSpec, rivals: CarSpec[] = []): string {
-  const keys = ['topSpeed', 'accel', 'grip', 'brake', 'downforce'] as const;
-  const same = (a: Partial<CarSpec>, b: Partial<CarSpec>) => keys.every((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < 1e-9);
+  const same = sameNumbers;
   if (c.preset ? same(c, CAR_PRESETS[c.preset]) : same(c, STANDARD_CAR)) return c.preset ? CAR_NAMES[c.preset] : 'the standard car';
   const name = c.preset ? CAR_NAMES[c.preset] : 'a custom car';
   const others = rivals.filter((x) => !same(x, c));
@@ -140,8 +146,7 @@ export interface StatRow {
   hint: string;
 }
 
-const CAR_KEYS = ['topSpeed', 'accel', 'grip', 'brake', 'downforce'] as const;
-const sameCar = (a: CarSpec, b: CarSpec) => a.preset === b.preset && CAR_KEYS.every((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) < 1e-9);
+const sameCar = (a: CarSpec, b: CarSpec) => a.preset === b.preset && sameNumbers(a, b);
 const capitalise = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 /** The cars car i races: its class (same preset) when there are others in it, else the field. */
@@ -189,6 +194,8 @@ export function statRows(field: Entrant[], i: number): { blurb: { driver: string
       row('Balance', cars.map((c) => c.trail ?? 2), f2, 'How much braking or drive the tyres still give while cornering (2: a balanced car that takes trail braking, like an MX-5, suits U drivers; F1 1.7: brake, turn, then drive, suits V drivers).'),
       // Extra grip from downforce at 250 km/h (69.4 m/s), in g.
       row('Downforce', cars.map((c) => (c.downforce ?? 0) * 69.4 * 69.4), (v) => `+${v.toFixed(1)} g @250`, 'Extra grip from downforce at 250 km/h; it grows with the square of speed.'),
+      // Lower is better: rank 1st = the kindest to its tyres.
+      row('Tyre wear', cars.map((c) => c.tyreWear ?? 1), (v) => `×${v.toFixed(2)}`, 'How fast the car wears its tyres, whoever drives it. 1 = normal; lower lasts longer. The team plans its stops with it.', false),
     ],
   };
 }

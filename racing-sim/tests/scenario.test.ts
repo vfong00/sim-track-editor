@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -51,6 +51,7 @@ describe('Phase 6: invalid files fail with clear errors', () => {
     ['duplicate driver', (s) => { s.drivers[1].name = 'Ortiz'; return s; }, ['drivers[1].name: "Ortiz" is used by another driver']],
     ['duplicate car', (s) => { s.cars[1].id = 'standard'; return s; }, ['cars[1].id: "standard" is used by another car']],
     ['car spec out of range', (s) => { s.cars[0].grip = 5; return s; }, ['cars[0].grip: must be between 0.3 and 3 (got 5)']],
+    ['car tyre wear out of range', (s) => { s.cars[0].tyreWear = 3; return s; }, ['cars[0].tyreWear: must be between 0.5 and 2 (got 3)']],
     ['bad advanced rating', (s) => { s.drivers[0].advanced = { bravry: 1 }; return s; }, ['drivers[0].advanced.bravry: unknown key (did you mean "bravery"?)']],
     ['unknown track type', (s) => { s.track = { type: 'oval' }; return s; }, ['track.type: must be one of "generated", "drawn", "png", "map" (got string "oval")']],
     ['too few drawn points', (s) => { s.track = { type: 'drawn', points: [[0, 0], [100, 0]] }; return s; }, ['track.points: needs at least 3 entries (got 2)']],
@@ -79,6 +80,11 @@ describe('Phase 6: invalid files fail with clear errors', () => {
     s.drivers[0].speed = 2;
     s.cars[0].brake = 0;
     expect(errorsOf(s)).toHaveLength(3);
+  });
+
+  it('every example scenario is valid', () => {
+    const dir = fileURLToPath(new URL('../scenarios/', import.meta.url));
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) expect(errorsOf(readFileSync(dir + f, 'utf8')), f).toEqual([]);
   });
 
   it('tracks that cannot be built fail with a track error, not a crash', () => {

@@ -35,6 +35,25 @@ describe('tyres and fuel (phase E)', () => {
     expect(r.tyreLog.length).toBe(Math.floor((r.frames.length - 1) / TYRE_LOG_EVERY) + 1);
   });
 
+  it("a car's own tyre wear scales its wear, and its team plans with it (tuning pass, G-5)", () => {
+    const run = (tyreWear?: number) => {
+      const [e] = identicalField(1, { ...AVERAGE_DRIVER, consistency: 1 });
+      e.car = tyreWear === undefined ? F1 : { ...F1, tyreWear };
+      return new Race({ track: track7, lanes: lanes7, entrants: [e], laps: 4, seed: 1, incidentRate: 0, tyres: {}, strategy: {} });
+    };
+    const base = run(), kind = run(0.85), hard = run(1.15);
+    // The plan's wear per lap, before the start.
+    const planned = (r: Race) => r.cars[0].strat!.model.wear.hard;
+    expect(planned(kind) / planned(base)).toBeCloseTo(0.85, 6);
+    expect(planned(hard) / planned(base)).toBeCloseTo(1.15, 6);
+    // The wear driven: the pace and push may differ a little, so only roughly in proportion.
+    const wear = [kind, base, hard].map((r) => lastOf(r.run())[1]);
+    expect(wear[0] / wear[1]).toBeGreaterThan(0.78);
+    expect(wear[0] / wear[1]).toBeLessThan(0.92);
+    expect(wear[2] / wear[1]).toBeGreaterThan(1.08);
+    expect(wear[2] / wear[1]).toBeLessThan(1.22);
+  });
+
   it('cold off a standing start, in the window within two and a half minutes', () => {
     const r = solo(NEUTRAL_STYLE, 6);
     const s = samples(r);

@@ -35,6 +35,12 @@ export interface CarSpec {
    * combined, so braking and turning want doing apart (F1). Default 2.
    */
   trail?: number;
+  /**
+   * How hard the car is on its tyres (tuning pass, the user 2026-12-13: "another component of
+   * aero"): a multiplier on its wear, the platform, suspension and balance a point-mass car
+   * doesn't model. The team plans with it. Default 1.
+   */
+  tyreWear?: number;
 }
 
 /**

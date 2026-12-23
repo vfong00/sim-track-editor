@@ -829,7 +829,7 @@ export class Race {
     // calibration is for a full-grip road).
     const work = run ? tyreWork(st.usage, st.v, st.slide, st.mu, aeroLost) * styleWork(c.entrant.driver.style, st.aLong, cornering) * PUSH.work[pushIndex(c.push)] * (this.wx ? st.surface : 1) : 0;
     const engine = run ? engineWork(st.aLong + c.model.cd * (ctl.effects?.drag ?? 1) * st.v * st.v, st.v) : 0;
-    stepTyres(t, cal, o.trackTemp, o.wear, work, engine, st.v, this.dt, this.wx ? this.wx.under[c.idx] : 0);
+    stepTyres(t, cal, o.trackTemp, o.wear * (c.entrant.car.tyreWear ?? 1), work, engine, st.v, this.dt, this.wx ? this.wx.under[c.idx] : 0);
     if (!run) return;
     // A worn tyre, hot most of all, can fail (phase E2). No draw below PUNCTURE.from.
     const risk = punctureRisk(t);
@@ -907,7 +907,7 @@ export class Race {
     const stop = stopFor(e.car.preset);
     const lane = g ? laneTime(g, base.model, base.cap, box, base.vIn) : 0;
     const factor = styleFactor(e.driver.style);
-    const mul = this.tyreOpts!.wear * factor;
+    const mul = this.tyreOpts!.wear * (e.car.tyreWear ?? 1) * factor;
     const model: StrategyModel = {
       lap: base.lap, sens: base.sens, outLap: base.outLap,
       wear: { soft: base.wear.soft * mul, medium: base.wear.medium * mul, hard: base.wear.hard * mul, inter: base.wear.inter * mul, wet: base.wear.wet * mul },

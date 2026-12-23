@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "F1 constructors at Yas Marina, 35 laps, rain mid-race",
-  "description": "The long Yas race (phase H) with a shower in the middle: dry for the first stints, rain from lap 12 that builds to steady by lap 14, eases on lap 19 and stops on lap 21. Teams call the stop for inters or wets as the rain comes and back to slicks as the line dries; the two-compound rule is off once a car runs a rain tyre. Seed 1.",
+  "description": "The long Yas race (phase H) with a shower in the middle: dry for the first stints, rain from lap 12 that builds to steady by lap 14, eases on lap 19 and stops on lap 21. Teams call the stop for inters or wets as the rain comes and back to slicks as the line dries; the two-compound rule is off once a car runs a rain tyre. Seed 1.\nTyre wear, the car's own: Lumen -15%, Aurora and Kestrel -10%, Meridian and Ferro -5%, Saltire +8%, Brightwater +10%, Helix +12%, Ember +15%.",
   "seed": 1,
   "track": {
     "type": "map",
@@ -20,21 +20,24 @@
       "grip": 2.12,
       "downforce": 0.00088,
       "topSpeed": 96.5,
-      "accel": 14.3
+      "accel": 14.3,
+      "tyreWear": 0.95
     },
     {
       "id": "aurora",
       "preset": "f1",
       "grip": 2.1,
       "downforce": 0.00093,
-      "topSpeed": 95
+      "topSpeed": 95,
+      "tyreWear": 0.9
     },
     {
       "id": "kestrel",
       "preset": "f1",
       "grip": 2.19,
       "downforce": 0.00084,
-      "topSpeed": 95.6
+      "topSpeed": 95.6,
+      "tyreWear": 0.9
     },
     {
       "id": "corsair",
@@ -50,7 +53,8 @@
       "grip": 2.09,
       "downforce": 0.00081,
       "topSpeed": 98.5,
-      "accel": 14.1
+      "accel": 14.1,
+      "tyreWear": 1.12
     },
     {
       "id": "brightwater",
@@ -58,7 +62,8 @@
       "grip": 2.09,
       "downforce": 0.00083,
       "topSpeed": 95.6,
-      "accel": 15
+      "accel": 15,
+      "tyreWear": 1.1
     },
     {
       "id": "lumen",
@@ -66,14 +71,16 @@
       "grip": 2.1,
       "downforce": 0.00085,
       "topSpeed": 96,
-      "accel": 13.9
+      "accel": 13.9,
+      "tyreWear": 0.85
     },
     {
       "id": "saltire",
       "preset": "f1",
       "grip": 2.07,
       "downforce": 0.00083,
-      "topSpeed": 98
+      "topSpeed": 98,
+      "tyreWear": 1.08
     },
     {
       "id": "ferro",
@@ -82,7 +89,8 @@
       "downforce": 0.00085,
       "topSpeed": 95,
       "accel": 13.4,
-      "brake": 1.05
+      "brake": 1.05,
+      "tyreWear": 0.95
     },
     {
       "id": "ember",
@@ -90,7 +98,8 @@
       "grip": 2.08,
       "downforce": 0.00081,
       "topSpeed": 96.5,
-      "accel": 13.8
+      "accel": 13.8,
+      "tyreWear": 1.15
     }
   ],
   "drivers": [
