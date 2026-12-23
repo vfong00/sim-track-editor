@@ -5,6 +5,7 @@
  *
  *   npx tsx scripts/osm-track.ts [name ...]          build src/core/track/maps/<name>.json
  *   npx tsx scripts/osm-track.ts --report [name ...] print lengths, radii, pit joins; write nothing
+ *   npx tsx scripts/osm-track.ts --geojson <out> <name>  write a street loop's mapped centreline in lat/lon
  *
  * Steps: chain the loop's ways (listed in order below; every one is `oneway`, drawn in the race
  * direction) → metres about the circuit's centre (east = x, north = y) → centripetal
@@ -335,9 +336,10 @@ export interface RouteRun { id: number; name: string; from: number; metres: numb
  * the roads node to node, junction to junction, in the order given, and back to the start. The
  * shortest such loop over the node graph, obeying `oneway` (the race runs on the carriageway
  * traffic uses in that direction). Needs `out body` (node ids). Returns the loop's nodes (not
- * repeating the first) and the ways it uses, in order.
+ * repeating the first) and the ways it uses, in order. `linkCost`: how many times its length a
+ * `gap` link counts for: at 1 a link also cuts the corner at a junction the map does draw.
  */
-export function routeLoop(ways: OsmWay[], names: string[], twoWay: string[] = [], gap = 0): { pts: LatLon[]; nodes: number[]; runs: RouteRun[] } {
+export function routeLoop(ways: OsmWay[], names: string[], twoWay: string[] = [], gap = 0, linkCost = 1): { pts: LatLon[]; nodes: number[]; runs: RouteRun[] } {
   const road = (w: OsmWay) => names.findIndex((n) => n.toLowerCase() === (w.tags?.name ?? '').toLowerCase());
   /** `jump`: a straight link across an intersection the map draws as separate carriageways (from road `jump` to road `road`). */
   type Edge = { to: number; road: number; way: number; len: number; jump?: number };
@@ -395,7 +397,7 @@ export function routeLoop(ways: OsmWay[], names: string[], twoWay: string[] = []
         const k2 = e.jump === undefined && e.road === k ? k : e.road === k + 1 && (e.jump === undefined || e.jump === k) ? k + 1
           : k === last && e.jump === last && e.to === s0 ? last : -1;
         if (k2 < 0) continue;
-        const nd = d + e.len, kk = key(e.to, k2);
+        const nd = d + e.len * (e.jump === undefined ? 1 : linkCost), kk = key(e.to, k2);
         if (!dist.has(kk) || nd < dist.get(kk)!) { dist.set(kk, nd); prev.set(kk, { from: key(n, k), e }); queue.push([nd, e.to, k2]); }
       }
     }
@@ -846,6 +848,44 @@ function writeMap(m: BuiltMap): void {
   writeFileSync(join(dir, `${m.name}.json`), JSON.stringify({ hash, ...body }) + '\n');
 }
 
+/**
+ * A street loop's centreline in WGS84, for tools that need real-world positions: the routed OSM
+ * nodes (linked across a median only where no mapped way crosses it) through the same spline, a point a metre from the start line in race order, each with its
+ * way's id, road, lanes and oneway. Not the race's loop: no rounded junctions, smoothing or length
+ * scaling (that scaling moves points by metres). `link` marks a `junctionGap` crossing, which isn't mapped road.
+ */
+export function centrelineGeoJson(name: string): object {
+  const cfg = MAPS[name];
+  if (!cfg?.route) throw new Error(`${name}: --geojson needs a map with a \`route\``);
+  if (cfg.merge) throw new Error(`${name}: --geojson can't export a merged road`);
+  const raw = JSON.parse(readFileSync(join(ROOT, 'tracks/osm', `${cfg.osm ?? name}.json`), 'utf8')) as { elements: OsmWay[] };
+  const ways = new Map(raw.elements.filter((e) => e.type === 'way').map((w) => [w.id, w]));
+  const { pts, nodes, runs } = routeLoop([...ways.values()], cfg.route, [], cfg.junctionGap ?? 0, 10);
+  const { lat: lat0, lon: lon0 } = pts[0], { mx, my } = metresPerDegree(lat0);
+  const local = pts.map((p) => ({ x: (p.lon - lon0) * mx, y: (p.lat - lat0) * my }));
+  const dense = centripetal(local, true), even = resample(dense, true, 1), step = length(dense, true) / even.length;
+  // Metres along the spline to each node (the spline passes through them in order).
+  const nodeAt: number[] = [];
+  dense.forEach((p, i, a) => { const q = local[nodeAt.length]; if (q && Math.hypot(p.x - q.x, p.y - q.y) < 1e-6) nodeAt.push(length(a.slice(0, i + 1), false)); });
+  if (nodeAt.length !== local.length) throw new Error(`${name}: lost a node on the spline`);
+  const all = even.map((p, i) => {
+    let seg = nodeAt.length - 1;
+    while (nodeAt[seg] > i * step + 1e-6) seg--;
+    const way = ways.get(runs.filter((r) => r.node <= seg).pop()!.id)!, t = way.tags ?? {};
+    const link = ![nodes[seg], nodes[(seg + 1) % nodes.length]].every((n) => way.nodes!.includes(n));
+    return { p: { lat: lat0 + p.y / my, lon: lon0 + p.x / mx }, way: way.id, road: t.name ?? '', lanes: Number.parseInt(t.lanes ?? '', 10) || null, oneway: isOneway(way), width: roadWidth(way).width, link };
+  });
+  const m = buildMap(name), i0 = Math.round(project(all.map((q) => m.place(q.p)), m.points[0]).s / step) % all.length;
+  return {
+    type: 'FeatureCollection',
+    properties: { name, title: cfg.title, attribution: '© OpenStreetMap contributors (ODbL)', closed: true, step, length: step * all.length, raceLength: m.length },
+    features: [...all.slice(i0), ...all.slice(0, i0)].map(({ p, ...rest }, i) => ({
+      type: 'Feature', properties: { s: Math.round(i * step * 1000) / 1000, ...rest },
+      geometry: { type: 'Point', coordinates: [Number(p.lon.toFixed(8)), Number(p.lat.toFixed(8))] },
+    })),
+  };
+}
+
 function report(m: BuiltMap): void {
   const k = curvatures(m.points);
   let kmax = 0;
@@ -867,6 +907,12 @@ function report(m: BuiltMap): void {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
+  const geo = args.indexOf('--geojson');
+  if (geo >= 0) {
+    const [out, name] = args.slice(geo + 1);
+    writeFileSync(out, JSON.stringify(centrelineGeoJson(name)) + '\n');
+    process.exit(0);
+  }
   const dry = args.includes('--report');
   const names = args.filter((a) => !a.startsWith('--'));
   for (const name of names.length ? names : Object.keys(MAPS)) {
