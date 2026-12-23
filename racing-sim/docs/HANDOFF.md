@@ -406,6 +406,14 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
     seconds for one race, warm line store: Silverstone wet 37 → 28, Monza 13.5 → 12.6, GT3 Laguna
     9.1 → 8.2. A block has to give the full solve's bits: it starts only from a node the next one
     clears by a margin (`CLEAR`); without it, F1 Yas was another race.
+  - The viewer solves lines before the race, not in it (2026-12-22): `lineJobs` (`src/core/scenario/lines.ts`)
+    lists every line a scenario can ask for, and `src/view/lines.ts` reads them from the browser's
+    database or has workers (at most 6) solve them. In a wet race one step used to solve ten: the
+    page froze for 11 s, twice a race. A new way for a race to ask for a line goes in `lineJobs`
+    (`tests/scenario-lines.test.ts` checks). The database uses the same version as Node's store
+    (`virtual:line-code`, vite.config.ts). Silverstone wet: ~11 s with progress shown on the first
+    view, none after; the browser's race matched Node's in every frame. Steps that change the line
+    level still take ~0.8 s (new lanes and plans for every car).
   - Shared pieces: `Track.wrap` / `node` / `gap` (the lap arithmetic that was written out in
     race, collide, stewards, batch, surface, weather and lanes); racecraft's `brakingIn(s)`,
     `holdZone` and `pinnedToward` for rule 3, rule 3 amended and the sweep hold (two copies of

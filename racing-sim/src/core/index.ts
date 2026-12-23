@@ -33,5 +33,6 @@ export * from './track/linecache';
 export * from './agents/racecraft';
 export * from './scenario/schema';
 export * from './scenario/build';
+export * from './scenario/lines';
 export * from './scenario/share';
 export * from './agents/roster';

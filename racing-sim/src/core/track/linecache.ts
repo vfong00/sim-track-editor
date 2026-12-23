@@ -48,6 +48,9 @@ function trackKey(track: Track): string {
   return k;
 }
 
+/** The same key for stores outside core (the viewer's, src/view/lines.ts). */
+export { trackKey as geometryKey };
+
 /**
  * The offsets `make()` solves for `kind` on `track` with `inputs` (JSON-able), from the store
  * when it has them. Stored as the exact doubles, so a stored line equals a solved one bit for bit.

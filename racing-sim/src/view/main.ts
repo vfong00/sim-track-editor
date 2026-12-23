@@ -9,6 +9,7 @@ import { decisionText, RaceAt } from './at';
 import { drawCar, drawTrack, fitView, fmtTime, type View } from './draw';
 import { brakeAt, drawParticles, drawSkidMarks, puffsAt, skidMarksAt, sparksAt } from './effects';
 import { type Livery, liveries } from './livery';
+import { prepareLines } from './lines';
 import { drawMinimap } from './minimap';
 import { statRows } from './stats';
 import { drawTimeline, timelineDuration } from './timeline';
@@ -128,7 +129,7 @@ function urlScenario(): Scenario {
 }
 
 /** Built tracks and lane sets by trackKey (rule 5: the key covers every track input). */
-const trackCache = new Map<string, { track: Track; lanes: LaneSet }>();
+const trackCache = new Map<string, { track: Track; lanes: LaneSet; image?: ImageData }>();
 
 /**
  * A track image's pixels. Decoded in code (png-decode.ts, the same as Node), so every browser builds
@@ -150,12 +151,13 @@ async function decodePng(dataUrl: string): Promise<ImageData> {
   return g.getImageData(0, 0, bmp.width, bmp.height);
 }
 
-async function trackFor(spec: Scenario['track']): Promise<{ track: Track; lanes: LaneSet }> {
+async function trackFor(spec: Scenario['track']): Promise<{ track: Track; lanes: LaneSet; image?: ImageData }> {
   const key = trackKey(spec);
   let hit = trackCache.get(key);
   if (!hit) {
-    const track = buildTrack(spec, spec.type === 'png' ? await decodePng(spec.image) : undefined);
-    hit = { track, lanes: new LaneSet(track) };
+    const image = spec.type === 'png' ? await decodePng(spec.image) : undefined;
+    const track = buildTrack(spec, image);
+    hit = { track, lanes: new LaneSet(track), image };
     trackCache.set(key, hit);
     if (trackCache.size > 6) trackCache.delete(trackCache.keys().next().value!);
   }
@@ -165,21 +167,29 @@ async function trackFor(spec: Scenario['track']): Promise<{ track: Track; lanes:
 /** The scenario the address bar's #s= link holds (cleared once another scenario runs). */
 let sharedJson = '';
 
+/** Counts runScenario calls: a newer one takes over from one still working out its lines. */
+let runs = 0;
+
 /** Validate, build and start a scenario. Returns false (and shows why) if it can't run. */
 async function runScenario(s: Scenario): Promise<boolean> {
+  const run = ++runs, stale = () => run !== runs;
   if (location.hash && JSON.stringify(s) !== sharedJson) history.replaceState(null, '', location.pathname + location.search);
   const res = parseScenario(s);
   if (!res.ok) { showErrors(res.errors.map(formatError)); return false; }
   setDrawing(false);
   info.textContent = `Building ${s.name}…`;
   try {
-    const { track } = await trackFor(s.track);
+    const { track, image } = await trackFor(s.track);
+    if (stale()) return true;
+    await prepareLines(s, track, image, stale, (done, of) => { info.textContent = `Working out racing lines for ${s.name}… ${done} of ${of}`; });
+    if (stale()) return true;
     const lanes = scenarioLanes(s, track);
     const race = new Race(scenarioRaceOptions(s, track, lanes));
     const overview = fitView(track.centerline(), canvas.width, canvas.height, OVERVIEW_PAD * (devicePixelRatio || 1));
     S = { track, lanes, race, scenario: structuredClone(s), overview, allView: overview, cam: { ...overview }, battleOff: { x: 0, y: 0 }, clock: 0, watched: 0, label: s.name, resultShown: false,
       director: new Director(race), calls: new Map(), skipped: new Set() };
   } catch (e) {
+    if (stale()) return true;
     showErrors(e instanceof ScenarioBuildError ? e.errors.map(formatError) : [(e as Error).message]);
     return false;
   }

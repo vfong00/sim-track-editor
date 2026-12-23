@@ -1,5 +1,9 @@
 import { execSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { lineCodeVersion } from './src/cli/line-code';
 
 /** The build's version for the viewer: last commit, its date, and whether the tree had changes. */
 function version(): string {
@@ -11,7 +15,27 @@ function version(): string {
   return `${hash} · ${date}${dirty}`;
 }
 
+/**
+ * `virtual:line-code`: the version of the code that solves racing lines, for the viewer's line store
+ * (src/view/lines.ts). A module, not a `define`: the dev server works it out again when core changes,
+ * so a page never reads lines that older code solved.
+ */
+function lineCode(): Plugin {
+  const id = '\0virtual:line-code', core = fileURLToPath(new URL('./src/core', import.meta.url));
+  return {
+    name: 'line-code',
+    resolveId: (s) => (s === 'virtual:line-code' ? id : undefined),
+    load: (s) => (s === id ? `export default ${JSON.stringify(lineCodeVersion(buildSync, core))};` : undefined),
+    handleHotUpdate({ file, server }) {
+      const m = server.moduleGraph.getModuleById(id);
+      if (m && file.includes('/src/core/')) server.moduleGraph.invalidateModule(m);
+    },
+  };
+}
+
 export default defineConfig({
+  plugins: [lineCode()],
+  worker: { format: 'es' },
   server: { port: 5173 },
   define: { __VERSION__: JSON.stringify(version()) },
   test: {
