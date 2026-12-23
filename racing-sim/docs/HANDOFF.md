@@ -400,6 +400,12 @@ Install with `npm ci --registry=https://registry.npmjs.org/ --replace-registry-h
   - The first run after a change to the code that solves racing lines (the solver, the car model,
     kerbs, the wet reference road), or to a car's numbers, solves its lines again: ~15 s more for a
     wet Yas race, a few s dry. Time races on the second run. (Until 2026-12-22 any change to core did.)
+  - Third pass (2026-12-22, fingerprints unchanged): braking envelopes are solved 256 nodes at a
+    time where a driver looks (`BlockEnvelope`, `src/core/physics/envelope.ts`), not a whole lap per
+    lane, and each car's own envelope speed is worked out once a tick for all its neighbours. CPU
+    seconds for one race, warm line store: Silverstone wet 37 → 28, Monza 13.5 → 12.6, GT3 Laguna
+    9.1 → 8.2. A block has to give the full solve's bits: it starts only from a node the next one
+    clears by a margin (`CLEAR`); without it, F1 Yas was another race.
   - Shared pieces: `Track.wrap` / `node` / `gap` (the lap arithmetic that was written out in
     race, collide, stewards, batch, surface, weather and lanes); racecraft's `brakingIn(s)`,
     `holdZone` and `pinnedToward` for rule 3, rule 3 amended and the sweep hold (two copies of

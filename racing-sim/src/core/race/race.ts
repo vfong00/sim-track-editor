@@ -954,8 +954,8 @@ export class Race {
     return this.events.length - 1;
   }
 
-  /** Every other car relative to car i. */
-  neighbours(i: number): Near[] {
+  /** Every other car relative to car i. `envs`: the cars' envelope speeds where they are now, filled in as asked for (to share between calls while no car moves). */
+  neighbours(i: number, envs = new Float64Array(this.cars.length)): Near[] {
     const me = this.cars[i];
     const out: Near[] = [];
     for (const o of this.cars) {
@@ -965,7 +965,7 @@ export class Race {
       // Queued behind another car it is still racing, down to QUEUE_SHARE of its plan: a car slowed
       // behind another at a hairpin apex was taken for a wreck, and a car 300 m back at full speed
       // dropped its attack and braked for it (Yas seed 2, phase D: Eriksen in Hughes's tow).
-      const env = o.plans.envelope(o.st.s, o.st.delta);
+      const env = (envs[o.idx] ||= o.plans.envelope(o.st.s, o.st.delta));
       const racing = o.status === 'run' && o.offEvent < 0 && (o.st.v >= RACING_SHARE * env || (o.following >= 0 && o.st.v >= QUEUE_SHARE * env));
       out.push({ j: o.idx, gap, dd: o.d - me.d, d: o.d, v: o.st.v, racing, spinning: o.status === 'spin' || o.status === 'crash', aLong: o.st.aLong });
     }
@@ -1188,6 +1188,7 @@ export class Race {
       }
     }
     this.formColumns();
+    const envs = new Float64Array(this.cars.length);
     const ctls = this.cars.map((c, i): Controls => {
       if (c.inPit) return { vTarget: c.st.v, deltaTarget: c.st.delta };
       if (this.t < c.startDelay || c.status === 'stopped' || c.status === 'out') return { vTarget: 0, deltaTarget: c.st.delta };
@@ -1209,7 +1210,7 @@ export class Race {
       // the speed they allow; a car owing a place lifts to give it back.
       const lim = M && !c.finished ? M.limit(c) : null;
       const owes = this.stewards && !c.finished ? this.stewards.yieldTo(c) : -1;
-      const ctl = this.controls(i, this.neighbours(i), (lim?.neutral ?? false) || owes >= 0);
+      const ctl = this.controls(i, this.neighbours(i, envs), (lim?.neutral ?? false) || owes >= 0);
       if (lim && lim.vCap < ctl.vTarget) ctl.vTarget = lim.vCap;
       if (owes >= 0) ctl.vTarget = Math.min(ctl.vTarget, GIVE_BACK * c.plans.envelope(c.st.s, c.st.delta));
       if (this.sc && !c.finished) {
@@ -2280,11 +2281,12 @@ export class Race {
 
   /** Class traffic: each running car's nearest car ahead on the road, if much slower and within 1 s. */
   private sampleTraffic(): void {
+    const envs = new Float64Array(this.cars.length);
     const racing = (c: RaceCar) => !c.dnf && !c.finished && !c.cleared && !c.inPit && c.status === 'run';
     for (const me of this.cars) {
       if (!racing(me) || me.st.v < 10) continue;
       let ahead: Near | null = null;
-      for (const o of this.neighbours(me.idx)) if (o.gap > 0 && racing(this.cars[o.j]) && (!ahead || o.gap < ahead.gap)) ahead = o;
+      for (const o of this.neighbours(me.idx, envs)) if (o.gap > 0 && racing(this.cars[o.j]) && (!ahead || o.gap < ahead.gap)) ahead = o;
       if (!ahead || ahead.gap > me.st.v * 1.0) continue;
       const o = this.cars[ahead.j], slow = o.classLap;
       const sameClass = o.entrant.car.preset !== undefined && o.entrant.car.preset === me.entrant.car.preset;

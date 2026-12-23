@@ -1,4 +1,5 @@
-import { CarModel, type CarSpec, type DriverStyle, type Effects, type PhysicsParams } from '../physics/model';
+import { BlockEnvelope } from '../physics/envelope';
+import { CarModel, type CarSpec, type DriverStyle, type Effects, NO_EFFECTS, type PhysicsParams } from '../physics/model';
 import { solveSpeedProfile, type SpeedProfile } from '../physics/profile';
 import { fastLine, type LineBounds } from '../track/fastline';
 import { storedOffsets } from '../track/linecache';
@@ -344,24 +345,23 @@ export const brakeUseFor = (style: DriverStyle | undefined) => (style ? BRAKE_US
  */
 export const BRAKE_USE = 0.94;
 
-const invSqOf = (v: Float64Array) => v.map((x) => 1 / Math.max(x * x, 1e-6));
-
 /**
  * Speed plans for one car (or car + driver) on every lane. Each lane's profiles are solved the
  * first time something samples that lane: a car re-plans for its tyres and fuel several times a
  * race and touches only a few lanes between re-plans, so solving all of them up front was about a
- * third of a race's run time. A lane's numbers don't depend on when it is solved.
+ * third of a race's run time. Braking envelopes, asked for on many more lanes, are solved only
+ * around where they are sampled (`BlockEnvelope`). A lane's numbers don't depend on when it is solved.
  */
 export class LanePlans {
   private readonly prof: (SpeedProfile | undefined)[];
-  private readonly env: (Float64Array | undefined)[];
-  private readonly inv: (Float64Array | undefined)[];
-  private readonly towInv: (Float64Array | undefined)[];
-  private readonly dirtyInv: (Float64Array | undefined)[];
+  /** Braking envelopes (no forward pass: the speed a driver may carry at each point), as 1/v²: clean air, tow and dirty air. */
+  private readonly inv: (BlockEnvelope | undefined)[];
+  private readonly towInv: (BlockEnvelope | undefined)[];
+  private readonly dirtyInv: (BlockEnvelope | undefined)[];
   private readonly speedAt = (k: number) => this.profile(k).v;
-  private readonly invAt = (k: number) => (this.inv[k] ??= invSqOf(this.envelope0(k)));
-  private readonly towAt = (k: number) => (this.tow ? (this.towInv[k] ??= invSqOf(this.solveEnvelope(k, this.tow))) : this.invAt(k));
-  private readonly dirtyAt = (k: number) => (this.dirty ? (this.dirtyInv[k] ??= invSqOf(this.solveEnvelope(k, this.dirty))) : this.invAt(k));
+  private readonly invAt = (k: number) => (this.inv[k] ??= this.envelopeOf(k, this.effects));
+  private readonly towAt = (k: number) => (this.tow ? (this.towInv[k] ??= this.envelopeOf(k, this.tow)) : this.invAt(k));
+  private readonly dirtyAt = (k: number) => (this.dirty ? (this.dirtyInv[k] ??= this.envelopeOf(k, this.dirty)) : this.invAt(k));
   /**
    * `tow` / `dirty`: effects in the fullest slipstream (less drag to help braking) and the
    * thickest dirty air (less grip). Drivers blend toward each envelope by how deep in it they
@@ -370,16 +370,12 @@ export class LanePlans {
   constructor(readonly lanes: LaneSet, readonly model: CarModel, private readonly effects?: Effects, private readonly tow?: Effects, private readonly dirty?: Effects, readonly brakeUse = BRAKE_USE) {
     const n = lanes.paths.length;
     this.prof = new Array(n);
-    this.env = new Array(n);
     this.inv = new Array(n);
     this.towInv = new Array(n);
     this.dirtyInv = new Array(n);
   }
-  private solveEnvelope(k: number, effects: Effects | undefined): Float64Array {
-    return solveSpeedProfile(this.lanes.paths[k], this.model, { effects, forward: false, brakeUse: this.brakeUse, grip: this.lanes.grip(k) }).v;
-  }
-  private envelope0(k: number): Float64Array {
-    return (this.env[k] ??= this.solveEnvelope(k, this.effects));
+  private envelopeOf(k: number, effects: Effects = NO_EFFECTS): BlockEnvelope {
+    return new BlockEnvelope(this.lanes.paths[k], this.model, effects, this.brakeUse, this.lanes.grip(k));
   }
   /** Lane k's speed profile: the lap the driver really drives, braking with the share it plans with (its style). */
   profile(k: number): SpeedProfile {
@@ -389,9 +385,9 @@ export class LanePlans {
   get profiles(): SpeedProfile[] {
     return this.lanes.paths.map((_, k) => this.profile(k));
   }
-  /** Braking envelopes (no forward pass): the speed a driver may carry at each point (solves every lane). */
+  /** Every lane's braking envelope in clean air, in full (for tools/parity). */
   get envelopes(): Float64Array[] {
-    return this.lanes.paths.map((_, k) => this.envelope0(k));
+    return this.lanes.paths.map((p, k) => solveSpeedProfile(p, this.model, { effects: this.effects, forward: false, brakeUse: this.brakeUse, grip: this.lanes.grip(k) }).v);
   }
   /**
    * Braking-envelope speed at (s, δ). Between lanes it interpolates 1/v², not v: in a corner
@@ -403,9 +399,12 @@ export class LanePlans {
     // asks for several envelopes per car per tick).
     const L = this.lanes, u = s / L.track.ds, l = L.laneOf(delta);
     const a = Math.floor(l), b = Math.min(a + 1, L.offsets.length - 1), t = l - a;
-    const at = (get: (k: number) => Float64Array) => {
-      const va = interpNode(get(a), u);
-      return t === 0 ? va : va * (1 - t) + interpNode(get(b), u) * t;
+    // The nodes either side (as interpNode finds them), the same for every lane and layer.
+    const n = L.track.n, x = wrapNode(u, n), i = Math.min(Math.floor(x), n - 1), j = i + 1 === n ? 0 : i + 1, w = x - i;
+    const lane = (e: BlockEnvelope) => { e.ready(i, j); return e.inv[i] * (1 - w) + e.inv[j] * w; };
+    const at = (get: (k: number) => BlockEnvelope) => {
+      const va = lane(get(a));
+      return t === 0 ? va : va * (1 - t) + lane(get(b)) * t;
     };
     const clean = at(this.invAt);
     let q = clean;
@@ -489,9 +488,16 @@ export const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > h
 
 export const segIndex = (s: number, track: Track): number => track.node(s);
 
+/** ((u % n) + n) % n to the bit, without the slow remainders for a u already on the lap. */
+function wrapNode(u: number, n: number): number {
+  if (!(u >= 0 && u < n)) return ((u % n) + n) % n;
+  const x = u + n - n; // adding n rounds u, as the remainder form does
+  return x < n ? x : 0;
+}
+
 function interpNode(arr: Float64Array, u: number): number {
   const n = arr.length;
-  u = ((u % n) + n) % n;
+  u = wrapNode(u, n);
   const i = Math.min(Math.floor(u), n - 1);
   const t = u - i;
   return arr[i] * (1 - t) + arr[(i + 1) % n] * t;

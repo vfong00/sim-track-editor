@@ -39,6 +39,22 @@ export interface ProfileOptions {
 }
 
 /**
+ * The fastest speed, at most `v`, from which a car can brake to `next` (below `v`) over the
+ * `len` metres to the next node. Brake capacity depends on that speed itself (drag, cornering
+ * load): fixed-point rounds.
+ */
+export function brakeBack(model: CarModel, kappa: number, len: number, f: Effects, brakeUse: number, v: number, next: number): number {
+  let est = Math.min(v, next);
+  let vi = v;
+  for (let it = 0; it < 3; it++) {
+    const b = model.maxBrake(est, est * est * Math.abs(kappa), f) * brakeUse;
+    vi = Math.sqrt(next * next + 2 * b * len);
+    est = Math.min(v, vi);
+  }
+  return vi < v ? vi : v;
+}
+
+/**
  * Forward–backward speed solver. Start from each node's corner speed, then
  *   forward:  v[i+1]² ≤ v[i]² + 2·maxDrive(v[i], v[i]²κ[i])·L[i]
  *   backward: v[i]²   ≤ v[i+1]² + 2·maxBrake(v[i], v[i]²κ[i])·L[i]
@@ -66,16 +82,7 @@ export function solveSpeedProfile(path: PathLike, model: CarModel, opts: Profile
   const backward = (i: number, j: number) => {
     // Braking (≥ 0) can only lower v[i] if the next node is slower: skip the rest.
     if (v[j] >= v[i]) return;
-    // Brake capacity depends on v[i] itself (drag, cornering load): two fixed-point rounds.
-    const f = at(i);
-    let est = Math.min(v[i], v[j]);
-    let vi = v[i];
-    for (let it = 0; it < 3; it++) {
-      const b = model.maxBrake(est, est * est * Math.abs(k[i]), f) * brakeUse;
-      vi = Math.sqrt(v[j] * v[j] + 2 * b * L[i]);
-      est = Math.min(v[i], vi);
-    }
-    if (vi < v[i]) v[i] = vi;
+    v[i] = brakeBack(model, k[i], L[i], at(i), brakeUse, v[i], v[j]);
   };
 
   if (closed) {
